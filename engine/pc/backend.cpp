@@ -557,6 +557,18 @@ bool pvr_file(const void *data, uint32_t size, pc::Image &image)
 
 /* where the engine can't be made: why, to options.why, or to stderr without
  * it */
+/* the order the scene gives its blends in. OpenGL ES's raster composes none
+ * per pixel (engine/gles/raster.cpp), so its scene sorts the triangles */
+uint32_t blend_of(const sa_pc_options &options)
+{
+#ifdef SA_GLES
+    if (options.blend == SA_PC_BLEND_PIXEL) {
+        return SA_PC_BLEND_TRIANGLE;
+    }
+#endif
+    return options.blend;
+}
+
 void refuse(const sa_pc_options &options, const std::string &why)
 {
     if (options.why != nullptr) {
@@ -673,10 +685,10 @@ sa_result backend_create(sa_engine &engine)
 #ifndef SA_SMALL
     /* the PSP's adapter draws as the game calls (engine/psp/draw.h), and
      * the engine's scene stays shut: no picture comes by sa_present_begin */
-    made->scene.open(options->blend, made->raster.reach());
+    made->scene.open(blend_of(*options), made->raster.reach());
 #endif
     if (made->rate != 0) {
-        made->between.open(options->blend);
+        made->between.open(blend_of(*options));
         /* a release holds an event until it retires. one made while a
          * picture is open retires after it. desc.events thus bounds a
          * picture's releases */
@@ -1658,7 +1670,11 @@ sa_result sa_pc_stats_read(sa_engine *engine, sa_pc_stats *stats)
     }
     std::string why;
 
+#ifndef SA_GLES
+    /* the raster over OpenGL ES has no figures of its own to wait for, and
+     * the wait would keep the game from going on while it draws */
     b.raster.wait(b.last_frame);
+#endif
     collect(*engine);
     /* a device that draws no more gives no picture's figures */
     if (b.raster.broken(why)) {

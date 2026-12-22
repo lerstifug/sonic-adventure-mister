@@ -250,7 +250,7 @@ def main(out, *args):
             run = subprocess.run([os.environ.get('READELF', 'readelf'), '-rW', obj], capture_output=True, text=True,
                                  check=True)
             called.update(m[1] for m in re.finditer(
-                r'R_(?:X86_64_PLT32|386_PLT32|386_PC32|MIPS_26)\s+\S+\s+(\w+)', run.stdout))
+                r'R_(?:X86_64_PLT32|AARCH64_CALL26|AARCH64_JUMP26|386_PLT32|386_PC32|MIPS_26)\s+\S+\s+(\w+)', run.stdout))
     ends = {WORK[image][0]: Config(image).span()[1] for image in WORK}
     # a name the slice reads where COFF's library gives code is the game's
     # own, as SHC's _errno is a word and the UCRT's a function
@@ -283,7 +283,10 @@ def main(out, *args):
                  for name, row in allowed.items() if name not in use]
     if problems and not explore:
         fail(*problems)
+    # ELF's e_machine, 183 on ARM64
+    arm64 = not coff and Path(objects[0]).read_bytes()[18:20] == b'\xb7\0'
     zero_float = ('__asm__ volatile("mtc1 $0, $f0" ::: "$f0")' if psp else
+                  '__asm__ volatile("movi d0, #0" ::: "v0")' if arm64 else
                   '__asm__ volatile("xorps %%xmm0, %%xmm0" ::: "xmm0")')
     lines = ['/* the native slice\'s stubs, as engine/tools/stubs.py writes them */',
              'void native_stub(const char *name);',

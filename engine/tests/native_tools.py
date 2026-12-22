@@ -688,15 +688,17 @@ class Asm2c(unittest.TestCase):
         # with every function written, none is the host's
         self.assertNotIn('native_jsr((uint32_t)(uintptr_t)&e_', self.written(source.format(trap='')))
 
-    def test_a_jsr_to_the_game_s_c_is_called_by_x86_64_s_system_v_convention_and_the_psp_s_alone(self):
-        # the call passes integers and floats in registers of their own, as System V's, the PSP's EABI and the
-        # PS2's N32 do: Windows' loads both classes together (native_win64_call), and another processor's pass them
+    def test_a_jsr_to_the_game_s_c_is_called_where_each_class_has_registers_of_its_own(self):
+        # the call passes integers and floats in registers of their own, as System V's, ARM64's, the PSP's EABI and
+        # the PS2's N32 do: Windows' loads both classes together (native_win64_call), and another processor's pass them
         # another way, and there the JSR ends the run by name. each convention reads the float result where its own
         # calls leave it
         text = self.written(SOURCE)
         self.assertIn('\n#if defined(__x86_64__) && defined(_WIN64)\n', text)
-        self.assertIn('\n#elif (defined(__x86_64__) && !defined(_WIN32)) || defined(__PSP__) || defined(_EE)\n', text)
-        self.assertIn('#if defined(__PSP__) || defined(_EE)\n    __asm__ volatile("swc1 $f0, %0" : "=m"(F.f[0]));\n#else\n'
+        self.assertIn('\n#elif (defined(__x86_64__) && !defined(_WIN32)) || defined(__aarch64__) || defined(__PSP__) || '
+                      'defined(_EE)\n', text)
+        self.assertIn('#if defined(__PSP__) || defined(_EE)\n    __asm__ volatile("swc1 $f0, %0" : "=m"(F.f[0]));\n'
+                      '#elif defined(__aarch64__)\n    __asm__ volatile("str s0, %0" : "=m"(F.f[0]));\n#else\n'
                       '    __asm__ volatile("movss %%xmm0, %0" : "=m"(F.f[0]));\n#endif\n', text)
         self.assertNotIn('__i386__', text)
 
@@ -1719,6 +1721,45 @@ class Refs(unittest.TestCase):
                 # a host pointer parked in a reference: truncated unseen, or refused at the narrowing
                 outside = subprocess.run([program, 'x'], capture_output=True, text=True)
                 self.assertEqual(outside.returncode != 0, check, outside.stderr)
+
+    def test_arm64_reaches_memory_by_host_pointers_and_keeps_x86_64s_unsigned_numbers(self):
+        def lowered(line):
+            return refs.Pass(0, False, False, True).run(line).split('\n')
+        self.assertEqual(lowered('  store i8 %v, ptr addrspace(271) %at, align 1'),
+                         ['  %ref.1 = ptrtoint ptr addrspace(271) %at to i32', '  %ref.2 = zext i32 %ref.1 to i64',
+                          '  %ref.3 = inttoptr i64 %ref.2 to ptr', '  store i8 %v, ptr %ref.3, align 1'])
+        self.assertEqual(lowered('  %v = load i16, ptr addrspace(271) %at, align 2')[-1],
+                         '  %v = load i16, ptr %ref.3, align 2')
+        number = '  %n = call i16 @llvm.experimental.constrained.fptoui.i16.f32(float %f, metadata !"fpexcept.ignore") #2'
+        self.assertEqual(lowered(number),
+                         ['  %ref.1 = call i64 @llvm.experimental.constrained.fptosi.i64.f32(float %f, metadata '
+                          '!"fpexcept.ignore") #2', '  %n = trunc i64 %ref.1 to i16',
+                          'declare i64 @llvm.experimental.constrained.fptosi.i64.f32(float, metadata)'])
+        # x86-64's IR stays as it was
+        self.assertEqual(refs.Pass().run(number), number)
+        with self.assertRaises(SystemExit):
+            lowered('  store i8 1, ptr addrspace(271) inttoptr (i32 8 to ptr addrspace(271)), align 1')
+
+    def test_a_store_through_a_reference_writes_its_own_bytes_alone_on_arm64(self):
+        # clang 21's ARM64 backend drops the narrowing of a value it stores through a reference
+        if 'aarch64 ' not in subprocess.run(['clang', '-print-targets'], capture_output=True, text=True).stdout:
+            self.skipTest('clang has no ARM64 target')
+        source = """#define P __ptr32 __uptr
+        extern int table[4];
+        struct s { int *P at; int after; };
+        void word(struct s *P s) { s->at = (int *P)table; }
+        void half(short *P s, int v) { *s = (short)v; }
+        void byte(char *P s, int v) { *s = (char)v; }
+        """
+        with tempfile.TemporaryDirectory() as name:
+            c, ir, asm = (Path(name) / f'a.{end}' for end in ('c', 'll', 's'))
+            c.write_text(source)
+            clang = ['clang', '--target=aarch64-linux-gnu', '-O2', '-w', '-fms-extensions', '-ffreestanding', '-S']
+            subprocess.run([*clang, '-emit-llvm', '-Xclang', '-disable-llvm-passes', '-o', ir, c], check=True)
+            ir.write_text(refs.Pass(0, False, False, True).run(ir.read_text(), ir))
+            subprocess.run([*clang, '-o', asm, ir], check=True)
+            stores = re.findall(r'^\t(st\w+)\t(\w)', asm.read_text(), re.M)
+        self.assertEqual(stores, [('str', 'w'), ('strh', 'w'), ('strb', 'w')])
 
 
 # what a slice's objects need of stubs.py, as nm and readelf give it: a call of a console service, a read of a

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The native slice's pass over the game's LLVM IR.
 
-refs.py FILE.ll [--base N] [--check] [--host] lowers, in place, what
+refs.py FILE.ll [--base N] [--check] [--host] [--arm64] lowers, in place, what
 marks.py's __ptr32 leaves for the backend, before the optimizer runs. A marked
 pointer is a 32-bit reference: the front end types every read, write and
 address of one, so this pass sees each place a reference becomes a host
@@ -24,6 +24,14 @@ a host pointer.
 --check narrows through native_narrow, which refuses a pointer outside the
 domain: the one place a host pointer could reach a task's words. --host reads
 the slice's own C, whose numbers are the host's.
+
+--arm64 lowers what ARM64's backend would get wrong, at any base. clang 21's
+widens a store through a reference of a value it narrows: a byte's store
+writes 32 bits, and a static's address 64, over what lies past them. So every
+load and store goes by a host pointer, as past base 0. And a float becomes an
+unsigned number by way of a signed one of 64 bits, whose low bits it keeps. C
+leaves a negative float's conversion undefined. x86-64's code gives those bits,
+so the slice's play there rests on them, and ARM64's own instruction gives 0.
 
 The pass reads the IR a line at a time, and knows a reference by the forms
 below. LOWERED names the instructions it lowers one in, and KEPT those it
@@ -94,6 +102,11 @@ VARIADIC_REF = re.compile(r'(?:declare|define) [^@]*@[\w.$]+\(.*ptr addrspace\(2
 NARROWS = re.compile(r'^(?:declare|define) .*@native_narrow\(', re.M)
 NARROWS_TYPE = re.compile(r'(?:declare|define) (?:\S+ )*i32 @native_narrow\(ptr(?! addrspace)[^,]*\)')
 STATIC = re.compile(r'^(@[\w.]+) = internal (?:unnamed_addr )?global ', re.M)
+# a float's conversion to an unsigned number, which -frounding-math writes as a
+# constrained intrinsic
+UNSIGNED = re.compile(r'^(?P<head>\s*(?P<name>%[\w.]+) = )(?:tail )?call i(?P<bits>\d+) '
+                      r'@llvm\.experimental\.constrained\.fptoui\.i(?P=bits)\.(?P<of>f32|f64)(?P<rest>\(.*)$')
+SIGNED = '@llvm.experimental.constrained.fptosi.i64.'
 # the list of the names a module keeps from the optimizer, as clang writes it
 # for a source that marks one used
 USED = re.compile(r'^@llvm\.compiler\.used = appending global \[\d+ x ptr\] \[(.*)\], section "llvm\.metadata"$', re.M)
@@ -145,7 +158,9 @@ def constant_pointer(line):
 
 
 class Pass:
-    def __init__(self, base=0, check=False, host=False):
+    def __init__(self, base=0, check=False, host=False, arm64=False):
+        self.arm64 = arm64
+        self.signed = set()
         self.base = base
         self.check = check
         self.host = host
@@ -265,7 +280,17 @@ class Pass:
 
         return BLOCK.sub(named, BLOCK_REF.sub(lambda m: f'ptr{m[1]}{self.widen(m[2], out)}', line))
 
+    def unsigned(self, m, out):
+        """a float as an unsigned number of 32 bits or fewer: the low bits of
+        its signed 64"""
+        wide = self.name()
+        self.signed.add(m['of'])
+        out.append(f'  {wide} = call i64 {SIGNED}{m["of"]}{m["rest"]}')
+        return f'{m["head"]}trunc i64 {wide} to i{m["bits"]}'
+
     def line(self, line, out):
+        if self.arm64 and (m := UNSIGNED.match(line)) and int(m['bits']) < 64:
+            return self.unsigned(m, out)
         if CAST in line:
             line = self.constant_refs(line)
         if self.base and not self.host and CONSTANT_ADDRESS in line:
@@ -283,13 +308,13 @@ class Pass:
         if self.base or self.check:
             if m := NARROW.match(line):
                 return self.narrow(m, out)
+        if (self.base or self.arm64) and (m := LOAD.match(line) or STORE.match(line)):
+            return f'{m["head"]}ptr {self.widen(m["value"], out)}{m["rest"]}'
         if self.base:
             if m := WIDEN.match(line):
                 return self.place(*self.word(m['value'], out), m, out)
             if m := WIDE_NUMBER.match(line):
                 return self.wide_number(m, out)
-            if m := LOAD.match(line) or STORE.match(line):
-                return f'{m["head"]}ptr {self.widen(m["value"], out)}{m["rest"]}'
             if not self.host and (m := NUMBER.match(line)):
                 return self.number(m, out)
         return line
@@ -323,10 +348,11 @@ class Pass:
             return "a memory intrinsic's reference in a form the pass doesn't know"
         if opcode == 'addrspacecast' and (self.base or self.check and line.split(',')[0].endswith(f' to {REF}')):
             return 'a cast of a value that is no local one'
+        if (self.base or self.arm64) and opcode in ('load', 'store') and \
+                operands(line.split(f'{opcode} ', 1)[1])[1].startswith(REF):
+            return f'a {opcode} through a reference that no local value names'
         if not self.base:
             return None
-        if opcode in ('load', 'store') and operands(line.split(f'{opcode} ', 1)[1])[1].startswith(REF):
-            return f'a {opcode} through a reference that no local value names'
         if opcode == 'call' and (m := UNPROTOTYPED.search(line)) and REF in line[m.end():]:
             return 'a reference that no local value names, which a call with no prototype passes'
         if opcode == 'ptrtoint' and line.split(',')[0].endswith(' to i64') and REF in line:
@@ -339,7 +365,9 @@ class Pass:
         """what the pass calls, declared: each memory intrinsic on host
         pointers, and under --check native_narrow, where text, the module,
         neither declares nor defines it"""
-        return [f'declare void {name}(ptr, {"i8" if "memset" in name else "ptr"}, '
+        signed = [f'declare i64 {SIGNED}{of}({"float" if of == "f32" else "double"}, metadata)'
+                  for of in sorted(self.signed) if f'declare i64 {SIGNED}{of}(' not in text]
+        return signed + [f'declare void {name}(ptr, {"i8" if "memset" in name else "ptr"}, '
                 f'i{name.rsplit(".i", 1)[1]}, i1 immarg)' for name in sorted(self.blocks)] + \
             (['declare i32 @native_narrow(ptr)'] if self.check and not NARROWS.search(text) else [])
 
@@ -378,7 +406,8 @@ def main():
     path = Path(sys.argv[1])
     base = int(sys.argv[sys.argv.index('--base') + 1], 0) if '--base' in sys.argv else 0
     text = path.read_text(errors='surrogateescape')
-    path.write_text(Pass(base, '--check' in sys.argv, '--host' in sys.argv).run(text, path), errors='surrogateescape')
+    path.write_text(Pass(base, '--check' in sys.argv, '--host' in sys.argv,
+                         '--arm64' in sys.argv).run(text, path), errors='surrogateescape')
 
 
 if __name__ == '__main__':

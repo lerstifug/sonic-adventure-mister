@@ -185,8 +185,11 @@ bool Client::mesh(uint32_t id, Mesh *&out)
     mesh_bytes(model, bytes);
     m.handle = make(SA_KIND_MESH, SA_FORMAT_MESH, std::move(bytes));
     m.ok = m.handle != SA_NULL;
-    /* the record's bytes are read this once */
+#ifdef SA_SMALL
+    /* a small machine has no memory to keep the record's bytes, so a mesh
+     * age_meshes released is not made again. elsewhere they stay for that */
     std::vector<uint8_t>().swap(m.bytes);
+#endif
     return m.ok;
 }
 

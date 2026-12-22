@@ -80,6 +80,15 @@ int pc_png_write(const char *path, uint32_t width, uint32_t height,
 /* a run this far behind its clock starts it over rather than race to catch
  * up. so does a run this far ahead */
 #define BEHIND_NS 100000000ULL
+/* on a handheld, whose hitches are many, a run over a vsync behind starts its
+ * clock over, as the Dreamcast's frames go on from the vsync they reach. to
+ * race through what a hitch lost shows as a burst of speed. a movie still
+ * catches up, to stay with its sound */
+#ifdef __aarch64__
+#define SLIP_NS VSYNC_NS
+#else
+#define SLIP_NS BEHIND_NS
+#endif
 #define PICTURE_BYTES (SA_PC_WIDTH * SA_PC_HEIGHT * 4U)
 /* the frames of sound one render takes, two samples each */
 #define RENDER_FRAMES 1024U
@@ -136,6 +145,9 @@ static uint8_t *shown; /* the picture a vsync shows, for --video */
 static uint8_t *showing[MOST_SHOWN];
 static uint32_t showing_count, showing_next;
 static uint64_t next_vsync;
+/* the game's mode, whose GAME_MODE_MOVIE (src/main.h) a movie plays in */
+extern int game_mode;
+#define GAME_MODE_MOVIE 8
 static int recorded_pads;
 static struct timed *timed;
 static uint32_t timed_count;
@@ -609,6 +621,7 @@ static void give_picture(const uint8_t *records, size_t bytes)
 static void wait_vsync(void)
 {
     uint64_t now = now_ns();
+    uint64_t slip = game_mode == GAME_MODE_MOVIE ? BEHIND_NS : SLIP_NS;
 
     vsyncs++;
     if (audio) {
@@ -631,7 +644,7 @@ static void wait_vsync(void)
         sa1_figures.late = late_vsyncs;
         sa1_figures.lost = lost_vsyncs;
     }
-    if (now + BEHIND_NS < next_vsync || now > next_vsync + BEHIND_NS) {
+    if (now + BEHIND_NS < next_vsync || now > next_vsync + slip) {
         next_vsync = now;
         return;
     }

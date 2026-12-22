@@ -163,6 +163,33 @@ static inline void native_fpu_game(uint32_t game)
 {
     __builtin_ia32_ldmxcsr(game);
 }
+#elif defined(__aarch64__)
+/* ARM64's FPCR, whose word of zeros rounds to nearest and flushes nothing */
+static inline uint64_t native_fpcr(void)
+{
+    uint64_t word;
+
+    __asm__ volatile("mrs %0, fpcr" : "=r"(word));
+    return word;
+}
+
+static inline void native_fpcr_set(uint64_t word)
+{
+    __asm__ volatile("msr fpcr, %0" : : "r"(word) : "memory");
+}
+
+static inline uint32_t native_fpu_host(void)
+{
+    uint32_t game = (uint32_t)native_fpcr();
+
+    native_fpcr_set(0);
+    return game;
+}
+
+static inline void native_fpu_game(uint32_t game)
+{
+    native_fpcr_set(game);
+}
 #elif defined(SA_SMALL)
 /* the MIPS FPU's control word, the PSP's or the EE's. the EE ignores
  * the rounding bits, as it always rounds toward zero, and flushes a

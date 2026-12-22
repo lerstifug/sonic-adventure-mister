@@ -162,14 +162,31 @@ static void map_domain(void)
     native_map((void *)(NATIVE_DOMAIN + GAME_STACK), GAME_STACK_SIZE,
                "the game's stack");
     native_threads_reserve();
-    /* x86's RET, which the P2 calls reach */
+    /* the host's return, which the P2 calls reach */
     native_map(ret, P2_CALL_SIZE, "the P2 calls");
+#ifdef __aarch64__
+    *(uint32_t *)ret = 0xd65f03c0U;
+    __builtin___clear_cache((char *)ret, (char *)ret + 4);
+#else
     *(unsigned char *)ret = 0xc3;
+#endif
     if (!code(ret, P2_CALL_SIZE)) {
         unmapped("the P2 calls", ret);
     }
 }
 
+#ifdef __aarch64__
+/* FPCR's RMode rounds toward zero with both its bits set, and FZ flushes a
+ * denormal result to zero. FZ reads a denormal operand as zero too, as the
+ * SH-4 does under FPSCR.DN, where x86's FTZ alone keeps its value */
+#define FPCR_RMODE_ZERO (3U << 22)
+#define FPCR_FZ (1U << 24)
+
+static void set_fpu(void)
+{
+    native_fpcr_set(native_fpcr() | FPCR_RMODE_ZERO | FPCR_FZ);
+}
+#else
 /* MXCSR's RC rounds toward zero with both its bits set. FTZ flushes a
  * denormal result to zero, and DAZ reads a denormal operand as zero. the x87
  * control word's PC rounds at a float's 24 bits with both its bits clear.
@@ -188,6 +205,7 @@ static void set_fpu(void)
     csr &= ~MXCSR_DAZ;
     __builtin_ia32_ldmxcsr(csr);
 }
+#endif
 
 void native_report(const char *why)
 {
