@@ -65,24 +65,26 @@ layout(std140) uniform Picture {
     vec4 fog;
     vec4 table[64];
 } picture;
-uniform float screen_space;
 uniform float near;
 uniform float turn;
 layout(location = 0) in vec3 at;
 layout(location = 1) in vec2 uv;
 layout(location = 2) in vec4 base;
 layout(location = 3) in vec4 offset;
-layout(location = 4) in vec2 place; // unit * 64 + layer, and the bias by 256
+layout(location = 4) in ivec2 place; // a Corner's code, and the bias by 256
 out highp vec2 out_uv;
 out mediump vec4 out_base;
 out mediump vec4 out_offset;
 flat out mediump vec3 out_place; // the layer, the bias and the unit
+flat out mediump vec4 out_way; // 1 for each of CODE_TABLE to CODE_ADD
 void main()
 {
     vec3 view = at;
     vec2 screen;
 
-    if (screen_space == 0.0) {
+    int code = place.x;
+
+    if ((code & 1024) == 0) {
         vec4 p = vec4(at, 1.0);
         view = vec3(dot(picture.view[0], p), dot(picture.view[1], p),
                     dot(picture.view[2], p));
@@ -96,8 +98,9 @@ void main()
     out_uv = uv;
     out_base = base;
     out_offset = offset;
-    float unit = floor(place.x / 64.0);
-    out_place = vec3(place.x - unit * 64.0, place.y / 256.0, unit);
+    out_place = vec3(code & 63, float(place.y) / 256.0, code >> 6 & 15);
+    out_way = vec4(code >> 11 & 1, code >> 12 & 1, code >> 13 & 1,
+                   code >> 14 & 1);
 }
 )";
 
@@ -105,7 +108,7 @@ void main()
  * defined ahead of it, so a fragment tests nothing */
 const char FRAGMENT[] = R"(
 precision mediump float;
-#if FOG == 0 || FOG == 3
+#if FOG == 0 || FOG == 3 || MIXED
 layout(std140) uniform Picture {
     highp vec4 view[3];
     highp vec4 project;
@@ -125,9 +128,10 @@ highp float fog_alpha()
 }
 #endif
 uniform vec4 fog_color;
-#if UNITS
+#if MIXED
 uniform mediump sampler2DArray texel[4];
 #define TAKE(i) t = texture(texel[i], vec3(out_uv, out_place.x), out_place.y)
+flat in vec4 out_way;
 #else
 uniform mediump sampler2DArray texel;
 #endif
@@ -137,21 +141,41 @@ in vec4 out_base;
 in vec4 out_offset;
 flat in vec3 out_place;
 layout(location = 0) out vec4 color;
+#if MIXED
+/* what a program of one way does by its defines, by each corner's code. a
+ * corner's colors already leave out a decal's base, an offset not taken and
+ * a fog not the corner's (Corner) */
+void main()
+{
+    vec4 c = out_base;
+
+    /* a triangle has one unit, so a quad's texels take one branch */
+    if (out_place.z < 3.5) {
+        vec4 t;
+
+        if (out_place.z < 1.5) {
+            if (out_place.z < 0.5) TAKE(0); else TAKE(1);
+        } else {
+            if (out_place.z < 2.5) TAKE(2); else TAKE(3);
+        }
+        t.a = max(t.a, out_way.y);
+        c = t * out_base;
+        c.rgb = min(c.rgb + out_offset.rgb, vec3(1.0));
+    }
+    c.rgb = mix(c.rgb, fog_color.rgb, out_offset.a);
+    if (out_way.x > 0.5) {
+        c.rgb = mix(c.rgb, fog_color.rgb, fog_alpha());
+    }
+    /* GL adds the color and takes 1 - alpha of what lies there */
+    color = vec4(c.rgb * mix(1.0, c.a, out_way.z), c.a * (1.0 - out_way.w));
+}
+#else
 void main()
 {
     vec4 c = out_base;
 #if TEXTURE
     vec4 t;
-#if UNITS
-    /* a triangle has one unit, so a quad's texels take one branch */
-    if (out_place.z < 1.5) {
-        if (out_place.z < 0.5) TAKE(0); else TAKE(1);
-    } else {
-        if (out_place.z < 2.5) TAKE(2); else TAKE(3);
-    }
-#else
     t = texture(texel, vec3(out_uv, out_place.x), out_place.y);
-#endif
     t.a = max(t.a, opaque);
 #if DECAL
     c = t;
@@ -171,13 +195,16 @@ void main()
 #endif
     color = c;
 }
+#endif
 )";
 
 /* a program for each of the four fog modes, untextured, then for each
  * textured with a decal or not and an offset or not */
 constexpr uint32_t SINGLES = 4 * 5;
-/* then the same again for a draw of several texture units */
-constexpr uint32_t PROGRAMS = SINGLES * 2;
+/* then the one that takes corners of any way, but fog mode 3's, and of several
+ * texture units */
+constexpr uint32_t MIXED = SINGLES;
+constexpr uint32_t PROGRAMS = SINGLES + 1;
 uint32_t program_of(uint32_t flags)
 {
     uint32_t fog = (flags >> BATCH_FOG_SHIFT) & 3U;
@@ -192,21 +219,31 @@ uint32_t program_of(uint32_t flags)
 
 struct Program {
     GLuint name = 0;
-    GLint screen_space = -1, near = -1, turn = -1, fog_color = -1, opaque = -1;
+    GLint near = -1, turn = -1, fog_color = -1, opaque = -1;
     /* what its uniforms hold. no batch sets a value below -99 */
-    float held_screen = -100, held_near = -100, held_opaque = -100;
+    float held_near = -100, held_opaque = -100;
     uint64_t picture = 0; /* the picture turn and fog_color are for */
 };
 
-/* a corner as the device takes it: the scene's, its texture's layer, and the
- * bias a D adjust gives, by 256 */
+/* a corner's code: its texture's layer in the low 6 bits, its texture unit in
+ * the next 4, then these. the shaders know them by number */
+constexpr uint32_t CODE_UNIT_SHIFT = 6;
+constexpr uint32_t CODE_SCREEN = 1024; /* it lies on the screen */
+constexpr uint32_t CODE_TABLE = 2048;  /* the fog table's fog */
+constexpr uint32_t CODE_OPAQUE = 4096; /* its texels' alpha is 1 */
+constexpr uint32_t CODE_SCALE = 8192;  /* its color times its alpha */
+constexpr uint32_t CODE_ADD = 16384;   /* what lies there stays whole */
+
+/* a corner as the device takes it: the scene's, its code, and the bias a D
+ * adjust gives, by 256. in a mixed group its base is white for a decal, and
+ * its offset has no color it doesn't add and no alpha but a fog's */
 struct Corner {
     Vertex vertex;
-    int16_t layer, bias;
+    int16_t code, bias;
 };
 
-/* the texture units a draw may take: the shader's texel[4]. 8
- * would save few draws more */
+/* the texture units a draw may take: the shader's texel[4]. a corner of none
+ * has UNITS for its unit. 8 would save some 30 draws of 75 */
 constexpr uint32_t UNITS = 4;
 
 /* an array of textures of one size, each a layer. PAGE_BYTES holds a few
@@ -397,7 +434,11 @@ struct Tiles {
  * handheld's CPU takes tens of microseconds for a draw, and a picture has
  * thousands of batches, most a triangle or two of the blend list */
 struct Group {
-    State state;
+    State state; /* what every batch of it shares */
+    /* its first batch's flags and blend. mixed is set once another's differ */
+    uint32_t flags = 0;
+    uint8_t src = 0, dst = 0;
+    bool mixed = false;
     uint32_t head = 0, tail = 0; /* its first and last batch */
     uint32_t first = 0, count = 0; /* its corners, as sent */
     Tiles tiles; /* the parts of the screen it may touch */
@@ -436,6 +477,22 @@ bool same(const State &a, const State &b)
 bool settled(const State &s)
 {
     return s.blend == 0 && s.depth == SA_DEPTH_GEQUAL && s.depth_write != 0;
+}
+
+/* a fog the mixed program takes */
+bool mixes(uint32_t flags)
+{
+    return ((flags >> BATCH_FOG_SHIFT) & 3U) != 3U;
+}
+
+/* a blend that adds the source, times its alpha or not, to what lies there,
+ * times 1 less that alpha or not. one GL blend does them all, by the corner's
+ * code */
+bool folds(const State &s)
+{
+    return s.blend != 0 &&
+           (s.src == SA_BLEND_ONE || s.src == SA_BLEND_SRC_ALPHA) &&
+           (s.dst == SA_BLEND_ONE || s.dst == SA_BLEND_INV_SRC_ALPHA);
 }
 
 uint64_t clock_ns()
@@ -623,17 +680,13 @@ bool Raster::Impl::build(std::string &why)
     for (uint32_t i = 0; i < PROGRAMS; i++) {
         uint32_t way = i % SINGLES / 4;
 
-        /* no draw without a texture takes several units */
-        if (i >= SINGLES && way == 0) {
-            continue;
-        }
         auto define = [](const char *name, uint32_t value) {
             return std::string("#define ") + name + " " +
                    std::to_string(value) + "\n";
         };
         std::string text = "#version 300 es\n" + define("FOG", i % 4) +
                            define("TEXTURE", way != 0) +
-                           define("UNITS", i >= SINGLES) +
+                           define("MIXED", i == MIXED) +
                            define("DECAL", way != 0 && ((way - 1) & 1) != 0) +
                            define("OFFSET", way != 0 && ((way - 1) & 2) != 0) +
                            FRAGMENT;
@@ -661,7 +714,6 @@ bool Raster::Impl::build(std::string &why)
         }
         glUniformBlockBinding(p.name, glGetUniformBlockIndex(p.name, "Picture"),
                               0);
-        p.screen_space = glGetUniformLocation(p.name, "screen_space");
         p.near = glGetUniformLocation(p.name, "near");
         p.turn = glGetUniformLocation(p.name, "turn");
         p.fog_color = glGetUniformLocation(p.name, "fog_color");
@@ -670,7 +722,7 @@ bool Raster::Impl::build(std::string &why)
         const GLint units[UNITS] = {0, 1, 2, 3};
 
         glUniform1iv(glGetUniformLocation(p.name, "texel"),
-                     i >= SINGLES ? static_cast<GLsizei>(UNITS) : 1, units);
+                     i == MIXED ? static_cast<GLsizei>(UNITS) : 1, units);
     }
     glDeleteShader(vertex);
     return true;
@@ -731,12 +783,15 @@ GLuint Raster::Impl::sampler(uint32_t sample)
 }
 
 /* the parts of the picture count corners' triangles may touch. a triangle
- * that crosses the plane at near_z shows only what lies ahead of it */
+ * that crosses the plane at near_z shows only what lies ahead of it. nearest
+ * is set to the least z of a corner */
 static Tiles tiles_of(const PictureUniform &picture, const Vertex *corners,
-               uint32_t count, bool screen, float near_z)
+                      uint32_t count, bool screen, float near_z,
+                      float &nearest)
 {
     Tiles out;
 
+    nearest = 1e9F;
     for (uint32_t t = 0; t + 2 < count; t += 3) {
         float left = 1e9F, top = 1e9F, right = -1e9F, bottom = -1e9F;
         float eye[3][3];
@@ -757,6 +812,7 @@ static Tiles tiles_of(const PictureUniform &picture, const Vertex *corners,
             if (screen) {
                 /* one nearer than the plane may be clipped, never moved */
                 touch(p[0], p[1]);
+                nearest = std::min(nearest, p[2]);
                 continue;
             }
             for (int j = 0; j < 3; j++) {
@@ -764,6 +820,7 @@ static Tiles tiles_of(const PictureUniform &picture, const Vertex *corners,
 
                 eye[k][j] = v[0] * p[0] + v[1] * p[1] + v[2] * p[2] + v[3];
             }
+            nearest = std::min(nearest, eye[k][2]);
             if (eye[k][2] >= near_z) {
                 show(eye[k][0], eye[k][1], eye[k][2]);
             }
@@ -794,7 +851,16 @@ void Raster::Impl::group(const PictureUniform &picture,
                          const std::vector<Vertex> &vertices,
                          const std::vector<Batch> &batches)
 {
+    const float picture_near = std::max(picture.fog[1], 1.0F);
     uint32_t floor = 0; /* the first group a batch may join or pass */
+    /* folded blends leave another alpha there, which only these read */
+    bool fold = true;
+
+    for (const Batch &b : batches) {
+        fold = fold && (b.state.blend == 0 ||
+                        ((b.state.src & 7) < SA_BLEND_DST_ALPHA &&
+                         (b.state.dst & 7) < SA_BLEND_DST_ALPHA));
+    }
 
     groups.clear();
     settled_groups.clear();
@@ -804,9 +870,24 @@ void Raster::Impl::group(const PictureUniform &picture,
         const Batch &b = batches[i];
         Group made;
         uint32_t into = LAST;
+        uint32_t flags = b.state.flags;
+        float nearest = 0.0F;
+
+        /* a batch clipped nearer than z = 1 is taken at z = 1 all the same:
+         * picture_near is never under it */
+        made.tiles = tiles_of(picture, &vertices[b.first], b.count,
+                              (flags & BATCH_SCREEN) != 0, 1.0F, nearest);
+        if (!made.tiles.any()) {
+            continue;
+        }
+        /* one wholly past the plane BATCH_NEAR clips by needs no clip there */
+        if (nearest >= picture_near) {
+            flags &= ~BATCH_NEAR;
+        }
 
         /* a state here names its texture's page and its sampler */
         made.state = b.state;
+        made.state.flags = flags;
         made.state.texture = LAST;
         if (b.state.flags & BATCH_TEXTURE) {
             made.state.texture = textures[b.state.texture].page;
@@ -819,21 +900,25 @@ void Raster::Impl::group(const PictureUniform &picture,
         if (page != LAST) {
             made.unit(page, sample);
         }
-        /* an opaque group keeps to one page and sampler, and to the shader
-         * of one texture unit. any other takes up to UNITS */
-        if (!settled(b.state)) {
+        /* an opaque group keeps to one page and sampler, and to a program of
+         * one way. any other takes up to UNITS, by the mixed program */
+        if (!settled(b.state) && mixes(flags)) {
             made.state.texture = 0;
             made.state.sample = 0;
+            made.state.flags &= BATCH_NEAR;
+            if (fold && folds(b.state)) {
+                made.state.src = SA_BLEND_ONE;
+                made.state.dst = SA_BLEND_INV_SRC_ALPHA;
+            }
+        }
+        made.flags = flags;
+        made.src = b.state.src;
+        made.dst = b.state.dst;
+        if (page == LAST) {
+            unit[i] = UNITS;
         }
         made.head = made.tail = i;
         made.count = b.count;
-        /* a batch clipped nearer than z = 1 is taken at z = 1 all the same:
-         * near_z is never under it */
-        made.tiles = tiles_of(picture, &vertices[b.first], b.count,
-                              (b.state.flags & BATCH_SCREEN) != 0, 1.0F);
-        if (!made.tiles.any()) {
-            continue;
-        }
         if (settled(b.state)) {
             uint64_t key[3] = {0, 0, 0};
 
@@ -868,7 +953,12 @@ void Raster::Impl::group(const PictureUniform &picture,
                     uint32_t in = page != LAST ? at.unit(page, sample) : 0;
 
                     if (in != UNITS) {
-                        unit[i] = static_cast<uint8_t>(in);
+                        if (page != LAST) {
+                            unit[i] = static_cast<uint8_t>(in);
+                        }
+                        at.mixed = at.mixed || at.units > 1 ||
+                                   at.flags != made.flags ||
+                                   at.src != made.src || at.dst != made.dst;
                         into = g;
                         break;
                     }
@@ -1456,14 +1546,36 @@ void Raster::Impl::draw(Frame &f)
                 const Batch &b = batches[i];
                 Corner c;
 
-                c.layer = static_cast<int16_t>(
-                    b.state.flags & BATCH_TEXTURE
-                        ? r.textures[b.state.texture].layer +
-                              r.unit[i] * PAGE_LAYERS
-                        : 0);
+                const uint32_t flags = b.state.flags;
+                const uint32_t fog = (flags >> BATCH_FOG_SHIFT) & 3U;
+                uint32_t code = static_cast<uint32_t>(r.unit[i])
+                                << CODE_UNIT_SHIFT;
+                uint32_t base = 0, offset = ~0U;
+
+                if (flags & BATCH_TEXTURE) {
+                    code |= r.textures[b.state.texture].layer;
+                }
+                code |= flags & BATCH_SCREEN ? CODE_SCREEN : 0;
+                if (g.mixed) {
+                    code |= fog == 0 ? CODE_TABLE : 0;
+                    code |= flags & BATCH_OPAQUE ? CODE_OPAQUE : 0;
+                    if (g.state.src != b.state.src ||
+                        g.state.dst != b.state.dst) {
+                        code |= b.state.src == SA_BLEND_SRC_ALPHA ? CODE_SCALE
+                                                                  : 0;
+                        code |= b.state.dst == SA_BLEND_ONE ? CODE_ADD : 0;
+                    }
+                    base = flags & BATCH_DECAL && flags & BATCH_TEXTURE ? ~0U
+                                                                        : 0;
+                    offset = (flags & BATCH_OFFSET ? 0xffffffU : 0) |
+                             (fog == 1 ? 0xff000000U : 0);
+                }
+                c.code = static_cast<int16_t>(code);
                 c.bias = bias_of(b.state.sample);
                 for (uint32_t k = 0; k < b.count; k++) {
                     c.vertex = vertices[b.first + k];
+                    c.vertex.base |= base;
+                    c.vertex.offset &= offset;
                     *corner++ = c;
                 }
             }
@@ -1479,8 +1591,8 @@ void Raster::Impl::draw(Frame &f)
                           at(offsetof(Corner, vertex) + offsetof(Vertex, base)));
     glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Corner),
                           at(offsetof(Corner, vertex) + offsetof(Vertex, offset)));
-    glVertexAttribPointer(4, 2, GL_SHORT, GL_FALSE, sizeof(Corner),
-                          at(offsetof(Corner, layer)));
+    glVertexAttribIPointer(4, 2, GL_SHORT, sizeof(Corner),
+                           at(offsetof(Corner, code)));
     glBindBuffer(GL_UNIFORM_BUFFER, f.uniform);
     glBufferData(GL_UNIFORM_BUFFER, sizeof picture, &picture, GL_DYNAMIC_DRAW);
     glBindBufferBase(GL_UNIFORM_BUFFER, 0, f.uniform);
@@ -1531,9 +1643,9 @@ void Raster::Impl::draw(Frame &f)
     r.times.setup += r.timing ? mark - last : 0;
     for (const Group &b : r.groups) {
         const State &s = b.state;
-        uint32_t index = program_of(s.flags) + (b.units > 1 ? SINGLES : 0);
+        uint32_t index = b.mixed ? MIXED : program_of(b.flags);
         Program &p = r.programs[index];
-        float batch_near = s.flags & BATCH_NEAR ? near_z : 1.0F;
+        float batch_near = b.flags & BATCH_NEAR ? near_z : 1.0F;
 
         if (index != program) {
             glUseProgram(p.name);
@@ -1550,12 +1662,12 @@ void Raster::Impl::draw(Frame &f)
                 held = value;
             }
         };
-        hold(p.screen_space, p.held_screen,
-             s.flags & BATCH_SCREEN ? 1.0F : 0.0F);
         hold(p.near, p.held_near, batch_near);
-        if (s.flags & BATCH_TEXTURE) {
+        if (b.flags & BATCH_TEXTURE && !b.mixed) {
             hold(p.opaque, p.held_opaque,
-                 s.flags & BATCH_OPAQUE ? 1.0F : 0.0F);
+                 b.flags & BATCH_OPAQUE ? 1.0F : 0.0F);
+        }
+        if (b.units != 0) {
             for (uint32_t i = 0; i < b.units; i++) {
                 if (held_page[i] != b.page[i]) {
                     glActiveTexture(GL_TEXTURE0 + i);
@@ -1573,13 +1685,15 @@ void Raster::Impl::draw(Frame &f)
             glDepthRangef(0.0F, 1.0F / batch_near);
             range = batch_near;
         }
-        uint32_t blends =
-            s.blend ? 64U | (s.src & 7U) | (s.dst & 7U) << 3 : 0U;
+        /* a mixed group's blend is what its corners' codes fold into */
+        uint32_t src = b.mixed ? s.src : b.src;
+        uint32_t dst = b.mixed ? s.dst : b.dst;
+        uint32_t blends = s.blend ? 64U | (src & 7U) | (dst & 7U) << 3 : 0U;
 
         if (blend != blends) {
             if (blends != 0) {
                 glEnable(GL_BLEND);
-                glBlendFunc(factor(s.src, true), factor(s.dst, false));
+                glBlendFunc(factor(src, true), factor(dst, false));
             } else {
                 glDisable(GL_BLEND);
             }
@@ -1612,7 +1726,7 @@ void Raster::Impl::draw(Frame &f)
                 r.times.slow_ns = now - mark;
                 r.times.slow_bind_ns = bound - mark;
                 r.times.slow_count = b.count;
-                r.times.slow_flags = s.flags | (s.blend ? 0x10000U : 0U);
+                r.times.slow_flags = b.flags | (s.blend ? 0x10000U : 0U);
             }
             mark = now;
         }

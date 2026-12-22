@@ -160,6 +160,20 @@ GPU's end, as the driver's own timer query reads 0.1 ms for any picture.
   FPSCR.DN set. x86-64's slice keeps their value.
 - **A NaN** from an operation has its sign clear, where x86-64's is set.
 
+The runs after that still met pictures of 500 to 700 draws, 45 to 104 ms each.
+Sorted triangles took turns between states that differ in little: a corner in
+the world or on the screen, a fog, an offset, a blend that adds, and
+`BATCH_NEAR`. One program (`MIXED`) now takes those by the corner, and a batch
+wholly past the near plane drops `BATCH_NEAR`. On a PC a run through Emerald
+Coast went from 411 draws at most to 74, and the title's demos from 221 to 91.
+On the handheld, two plays of Emerald Coast went from 659 at most to 135, and
+its longest draw step from 64 ms to 15. It keeps 29.8 frames a second.
+
+The launcher tapes each run's pad to `tape.txt`, and keeps the card it began
+from as `tape-card.bin`. `play --replay tape.txt --card tape-card.bin
+--settings settings.txt` plays that run again, so a picture the log names can
+be drawn on a PC.
+
 ## The clock
 
 A run over one vsync behind starts its clock over (`SLIP_NS`, `play.c`), where
@@ -169,7 +183,6 @@ now takes 10.8 s. A movie still catches up, to stay with its sound.
 
 ## What comes next
 
-1. Bring down the pictures that still hold 500 to 700 draws. In the fourth run,
-   the first with texture arrays, a draw step averaged 2 to 4 ms in Emerald
-   Coast, but those pictures took 52 to 104 ms.
-2. 30 frames a second first. 60 waits on what 30 leaves.
+1. Play the other stages on the handheld. Its screen has shown Station Square,
+   Chaos 0 and Emerald Coast. Sky Deck takes the most of the CPU.
+2. Try 60 frames a second.

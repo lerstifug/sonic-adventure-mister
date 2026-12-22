@@ -21,6 +21,8 @@ mkdir -p "$XDG_DATA_HOME"
 chmod +x play 2>/dev/null
 # the renderer's own times, in the log
 export SA_GLES_TIMES=1
-./play --settings settings.txt > log.txt 2>&1
+# the run's pad and the save it began from, to play it again elsewhere
+cp "$XDG_DATA_HOME/sonic-adventure/card.bin" tape-card.bin 2>/dev/null
+./play --record tape.txt --settings settings.txt > log.txt 2>&1
 [ -w /dev/tty0 ] && printf '\033c' > /dev/tty0
 exit 0
