@@ -84,40 +84,6 @@ struct BlendTriangle {
     bool screen;
 };
 
-#ifdef SA_GL1
-/* triangles of the blend list that share a state and a call. z is their
- * draw's depth, or their own where it is */
-struct BlendSet {
-    State state;
-    float z;
-    bool screen;
-    bool mesh;      /* each triangle has a depth of its own */
-    uint32_t first; /* in blend_indices_ */
-    uint32_t count;
-    uint32_t corners; /* its first in blend_vertices_, up to the next set's */
-};
-
-/* where a blend corner lies on the frame. z is its depth in the view, and
- * under 1 what has no such place */
-struct BlendPoint {
-    float x, y, z;
-};
-
-/* the part of the frame a blend triangle lies in. low[0] is past high[0]
- * where it has no such part, which touches all */
-struct BlendBox {
-    float low[2], high[2];
-};
-
-/* blend triangles that draw together, linked by their numbers */
-struct BlendGroup {
-    uint32_t state; /* a set of that state */
-    uint32_t first, last;
-    uint32_t count;
-    uint32_t cover[8]; /* the squares of the frame they may touch, 16 by 16 */
-};
-#endif
-
 class Scene {
 public:
     /* take blend, an SA_PC_BLEND_*, and room for the most a picture holds.
@@ -157,7 +123,7 @@ public:
 
     const std::vector<Vertex> &vertices() const { return vertices_; }
     const std::vector<Batch> &batches() const { return batches_; }
-#ifdef SA_GL1
+#ifdef SA_VR2
     const std::vector<uint32_t> &indices() const { return indices_; }
 #endif
     const std::vector<float> &places() const { return places_; }
@@ -195,33 +161,17 @@ private:
     void lines(const sa_triangles &t, const sa_point *points,
                const State &state);
     uint32_t place_of(const float *w, const MeshView &mesh);
-#ifdef SA_GL1
+#ifdef SA_VR2
     bool beyond(const float *w, const MeshView &mesh) const;
-    void finish_sets();
-    void join(uint32_t triangle, uint32_t set);
-    bool apart(uint32_t a, uint32_t b) const;
-    uint32_t *share(const State &state, uint32_t count, bool blended, float z,
-                    bool screen, bool mesh);
+    uint32_t *share(const State &state, uint32_t count, bool blended);
     void put(const State &state, const Vertex *corners, uint32_t corner_count,
-             const uint32_t *order, uint32_t count, bool blended, float z,
-             bool screen);
+             const uint32_t *order, uint32_t count, bool blended);
 
     std::vector<uint32_t> indices_;
-    /* what blends, whose corners finish() moves to vertices_ in the order
-     * they draw, so that a batch's lie side by side: Pinedra's driver copies
-     * all from a draw's first corner to its last */
+    /* what blends, which finish() puts after the opaque */
     std::vector<uint32_t> blend_indices_;
     std::vector<Vertex> blend_vertices_;
-    std::vector<BlendPoint> blend_points_;
-    std::vector<BlendSet> blend_sets_;
-    std::vector<uint32_t> set_state_; /* the first set of each set's state */
-    std::vector<uint32_t> set_of_;    /* each triangle's */
-    std::vector<std::pair<float, uint32_t>> by_depth_;
-    std::vector<BlendGroup> groups_;
-    std::vector<BlendBox> boxes_; /* each triangle's */
-    std::vector<uint32_t> next_; /* each triangle's in its group */
-    /* where a group's corners went: the group + 1, and the new index */
-    std::vector<std::pair<uint32_t, uint32_t>> moved_;
+    std::vector<Batch> blend_batches_;
 #endif
 
     uint32_t blend_ = SA_PC_BLEND_PIXEL;

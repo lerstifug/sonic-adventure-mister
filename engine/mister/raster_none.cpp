@@ -1,5 +1,5 @@
-/* a raster that draws nothing, for the MiSTer until its own stands: a run on
- * the board then times the game, its records and its scenes, and no driver */
+/* a raster that draws nothing: a run on the MiSTer then times the game, its
+ * records and its scenes alone */
 #include "raster.h"
 
 namespace pc {
@@ -50,7 +50,7 @@ float Raster::reach() const
     return 0.0F;
 }
 
-#ifdef SA_GL1
+#ifdef SA_VR2
 void Raster::indices(const std::vector<uint32_t> &)
 {
 }

@@ -268,11 +268,11 @@ void Scene::begin(const sa_picture &picture)
     batches_.clear();
     blend_list_.clear();
     places_.clear();
-#ifdef SA_GL1
+#ifdef SA_VR2
     indices_.clear();
     blend_indices_.clear();
     blend_vertices_.clear();
-    blend_sets_.clear();
+    blend_batches_.clear();
 #endif
     if (picture.back[0] != picture.back[1] ||
         picture.back[0] != picture.back[2]) {
@@ -314,10 +314,10 @@ void Scene::back_plane(const uint32_t back[3])
                   static_cast<uint32_t>(SA_FOG_NONE) << BATCH_FOG_SHIFT;
     state.depth = SA_DEPTH_ALWAYS;
     state.depth_write = 0;
-#ifdef SA_GL1
+#ifdef SA_VR2
     static const uint32_t order[6] = {0, 1, 2, 3, 4, 5};
 
-    put(state, quad, 6, order, 6, false, z, true);
+    put(state, quad, 6, order, 6, false);
 #else
     add(vertices_, batches_, state, quad, 6);
 #endif
@@ -490,7 +490,7 @@ void Scene::placed(const sa_draw &d, const MeshView &mesh,
     const float *v = look();
     const uint32_t *words = palettes_;
 
-#ifdef SA_GL1
+#ifdef SA_VR2
     if (beyond(w, mesh)) {
         return;
     }
@@ -506,7 +506,7 @@ void Scene::placed(const sa_draw &d, const MeshView &mesh,
     bool specular = (materials[0].flags & SA_MAT_SPECULAR) != 0;
     uint32_t pal = shade.palette & 7;
     float origin[3] = {w[3], w[7], w[11]};
-    float draw_z = view_z(origin);
+    [[maybe_unused]] float draw_z = view_z(origin);
     uint32_t offsets = (pal + (specular ? 1 : 0)) * SA_PALETTE_ENTRIES * 2 + 1;
     /* a draw whose lights read each point's place in the world keeps the
      * world's space */
@@ -540,7 +540,7 @@ void Scene::placed(const sa_draw &d, const MeshView &mesh,
     bool turned = env || shade.mode == SA_SHADE_LIGHTS;
     uint32_t shaded = 0;
 
-#ifdef SA_GL1
+#ifdef SA_VR2
     /* most draws read a palette alone, at two words a point */
     const bool plain = shade.mode == SA_SHADE_PALETTE && !env;
 
@@ -708,7 +708,7 @@ void Scene::placed(const sa_draw &d, const MeshView &mesh,
                 out.uv[1] = 0.0F;
             }
         };
-#ifdef SA_GL1
+#ifdef SA_VR2
         /* a mesh's strips come as triangles, so most corners are one of the
          * last few again: the same point, with the same uv */
         constexpr uint32_t LAST = 4;
@@ -717,8 +717,7 @@ void Scene::placed(const sa_draw &d, const MeshView &mesh,
         } last[LAST];
         uint32_t held = 0;
         std::vector<Vertex> &list = blended ? blend_vertices_ : vertices_;
-        uint32_t *to = whole != 0 ? share(state, whole, blended, draw_z, false, true)
-                                  : nullptr;
+        uint32_t *to = whole != 0 ? share(state, whole, blended) : nullptr;
         const bool own_uv = uv != nullptr && !(mat.flags & SA_MAT_ENV);
 
         for (auto &l : last) {
@@ -919,14 +918,10 @@ void Scene::placed(const sa_sprite &s, uint32_t texture)
         out.base = rgba(s.flags & SA_SPRITE_COLOR ? s.color : 0xffffffff);
         out.offset = 0;
     }
-#ifdef SA_GL1
+#ifdef SA_VR2
     static const uint32_t order[6] = {0, 1, 2, 2, 1, 3};
 
-    put(state, quad, 4, order, 6, blended,
-        screen   ? screen_z
-        : facing ? view[2] + s.bias
-                 : view[2],
-        screen);
+    put(state, quad, 4, order, 6, blended);
 #else
     Vertex tris[6] = {quad[0], quad[1], quad[2], quad[2], quad[1], quad[3]};
     if (blended) {
@@ -997,16 +992,10 @@ void Scene::placed(const sa_triangles &t, const sa_point *points,
             out.base = rgba(p.color);
             out.offset = 0;
         }
-#ifdef SA_GL1
+#ifdef SA_VR2
         static const uint32_t order[3] = {0, 1, 2};
-        const float z =
-            !blended ? 0.0F
-            : screen ? (tri[0].at[2] + tri[1].at[2] + tri[2].at[2]) / 3.0F
-                     : (view_z(tri[0].at) + view_z(tri[1].at) +
-                        view_z(tri[2].at)) /
-                           3.0F;
 
-        put(state, tri, 3, order, 3, blended, z, screen);
+        put(state, tri, 3, order, 3, blended);
 #else
         if (blended) {
             float z = screen
@@ -1099,11 +1088,10 @@ void Scene::lines(const sa_triangles &t, const sa_point *points,
         }
         State screen = state;
         screen.flags |= BATCH_SCREEN;
-#ifdef SA_GL1
+#ifdef SA_VR2
         static const uint32_t order[6] = {0, 1, 2, 1, 2, 3};
 
-        put(screen, strip, 4, order, 6, blended,
-            (view[0][2] + view[1][2]) / 2.0F, false);
+        put(screen, strip, 4, order, 6, blended);
 #else
         Vertex tris[6] = {strip[0], strip[1], strip[2],
                           strip[1], strip[2], strip[3]};
@@ -1121,7 +1109,7 @@ void Scene::lines(const sa_triangles &t, const sa_point *points,
     }
 }
 
-#ifdef SA_GL1
+#ifdef SA_VR2
 /* whether mesh's ball, as w places it, lies wholly past a side of the frame
  * or nearer than any batch clips */
 bool Scene::beyond(const float *w, const MeshView &mesh) const
@@ -1171,35 +1159,23 @@ bool Scene::beyond(const float *w, const MeshView &mesh) const
     return false;
 }
 
-/* room for count indices under state, in the last batch or set where it takes
- * them. the caller fills it before the list grows again */
-uint32_t *Scene::share(const State &state, uint32_t count, bool blended,
-                       float z, bool screen, bool mesh)
+/* room for count indices under state, in the last batch where it takes them.
+ * the caller fills it before the list grows again */
+uint32_t *Scene::share(const State &state, uint32_t count, bool blended)
 {
     std::vector<uint32_t> &list = blended ? blend_indices_ : indices_;
+    std::vector<Batch> &batches = blended ? blend_batches_ : batches_;
     const auto first = static_cast<uint32_t>(list.size());
 
-    if (blended) {
-        if (blend_sets_.empty() || blend_sets_.back().z != z ||
-            blend_sets_.back().screen != screen ||
-            blend_sets_.back().mesh != mesh ||
-            memcmp(&blend_sets_.back().state, &state, sizeof state) != 0) {
-            blend_sets_.push_back(
-                BlendSet{state, z, screen, mesh, first, 0,
-                         static_cast<uint32_t>(blend_vertices_.size())});
-        }
-        blend_sets_.back().count += count;
-    } else {
-        if (batches_.empty() ||
-            memcmp(&batches_.back().state, &state, sizeof state) != 0) {
-            Batch b;
+    if (batches.empty() ||
+        memcmp(&batches.back().state, &state, sizeof state) != 0) {
+        Batch b;
 
-            b.state = state;
-            b.first = first;
-            batches_.push_back(b);
-        }
-        batches_.back().count += count;
+        b.state = state;
+        b.first = first;
+        batches.push_back(b);
     }
+    batches.back().count += count;
     list.resize(first + count);
     return list.data() + first;
 }
@@ -1207,11 +1183,11 @@ uint32_t *Scene::share(const State &state, uint32_t count, bool blended,
 /* the triangles order makes of corners */
 void Scene::put(const State &state, const Vertex *corners,
                 uint32_t corner_count, const uint32_t *order, uint32_t count,
-                bool blended, float z, bool screen)
+                bool blended)
 {
     std::vector<Vertex> &all = blended ? blend_vertices_ : vertices_;
     const auto first = static_cast<uint32_t>(all.size());
-    uint32_t *to = share(state, count, blended, z, screen, false);
+    uint32_t *to = share(state, count, blended);
 
     all.insert(all.end(), corners, corners + corner_count);
     for (uint32_t i = 0; i < count; i++) {
@@ -1219,263 +1195,24 @@ void Scene::put(const State &state, const Vertex *corners,
     }
 }
 
-/* whether an edge of triangle a or b parts them on the frame, so that no
- * pixel is in both. two that share an edge are apart */
-bool Scene::apart(uint32_t a, uint32_t b) const
-{
-    for (int turn = 0; turn < 2; turn++) {
-        const uint32_t *ia = &blend_indices_[(turn == 0 ? a : b) * 3];
-        const uint32_t *ib = &blend_indices_[(turn == 0 ? b : a) * 3];
-        const BlendPoint *of[3] = {&blend_points_[ia[0]],
-                                   &blend_points_[ia[1]],
-                                   &blend_points_[ia[2]]};
-
-        for (int k = 0; k < 3; k++) {
-            const BlendPoint &p = *of[k], &q = *of[(k + 1) % 3];
-            const BlendPoint &r = *of[(k + 2) % 3];
-            const float nx = q.y - p.y, ny = p.x - q.x;
-            /* the triangle's own side of the edge is made the positive */
-            const float side = nx * (r.x - p.x) + ny * (r.y - p.y);
-            /* a twentieth of a pixel, in the normal's length */
-            const float over = 0.05F * (fabsf(nx) + fabsf(ny));
-            bool past = side != 0.0F;
-
-            for (int j = 0; j < 3 && past; j++) {
-                const BlendPoint &o = blend_points_[ib[j]];
-                const float d = nx * (o.x - p.x) + ny * (o.y - p.y);
-
-                past = side > 0.0F ? d < over : d > -over;
-            }
-            if (past) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-/* put triangle, the next to draw, in the last group of its state that no
- * group after covers the same part of the frame as, or in a new one. what it
- * goes ahead of so, it does not touch, and the picture stays as sorted */
-void Scene::join(uint32_t triangle, uint32_t set)
-{
-    /* groups looked back through, as each costs a comparison */
-    constexpr size_t BACK = 48;
-    /* and triangles of theirs */
-    uint32_t left = 400;
-    const uint32_t *at = &blend_indices_[triangle * 3];
-    const uint32_t state = set_state_[set];
-    const float width = static_cast<float>(WIDTH);
-    const float height = static_cast<float>(HEIGHT);
-    float low[2] = {width, height}, high[2] = {0.0F, 0.0F};
-    bool known = true;
-    uint32_t cover[8];
-
-    for (int k = 0; k < 3; k++) {
-        const float x = blend_points_[at[k]].x, y = blend_points_[at[k]].y;
-
-        known = known && blend_points_[at[k]].z >= 1.0F && x == x && y == y;
-        low[0] = k == 0 || x < low[0] ? x : low[0];
-        low[1] = k == 0 || y < low[1] ? y : low[1];
-        high[0] = k == 0 || x > high[0] ? x : high[0];
-        high[1] = k == 0 || y > high[1] ? y : high[1];
-    }
-    if (known) {
-        /* a pixel more on each side, for the raster's rounding */
-        if (high[0] < -1.0F || high[1] < -1.0F || low[0] > width + 1.0F ||
-            low[1] > height + 1.0F) {
-            return;
-        }
-        auto square = [](float v, float size) {
-            v = v < 0.0F ? 0.0F : v > size - 1.0F ? size - 1.0F : v;
-            return static_cast<uint32_t>(v * 16.0F / size);
-        };
-        const uint32_t x0 = square(low[0] - 1.0F, width);
-        const uint32_t x1 = square(high[0] + 1.0F, width);
-        const uint32_t y0 = square(low[1] - 1.0F, height);
-        const uint32_t y1 = square(high[1] + 1.0F, height);
-        const uint32_t row = (2U << x1) - (1U << x0);
-
-        memset(cover, 0, sizeof cover);
-        for (uint32_t y = y0; y <= y1; y++) {
-            cover[y / 2] |= row << (y % 2 * 16);
-        }
-    } else {
-        memset(cover, 0xff, sizeof cover);
-    }
-    const size_t end = groups_.size() > BACK ? groups_.size() - BACK : 0;
-
-    BlendBox &box = boxes_[triangle];
-
-    box = known ? BlendBox{{low[0], low[1]}, {high[0], high[1]}}
-                : BlendBox{{1.0F, 0.0F}, {0.0F, 0.0F}};
-    next_[triangle] = UINT32_MAX;
-    for (size_t i = groups_.size(); i > end; i--) {
-        BlendGroup &g = groups_[i - 1];
-        uint32_t both = 0;
-
-        if (g.state == state) {
-            next_[g.last] = triangle;
-            g.last = triangle;
-            g.count++;
-            for (int k = 0; k < 8; k++) {
-                g.cover[k] |= cover[k];
-            }
-            return;
-        }
-        for (int k = 0; k < 8; k++) {
-            both |= g.cover[k] & cover[k];
-        }
-        /* the squares are coarse, so look at the triangles in them */
-        uint32_t other = both != 0 ? g.first : UINT32_MAX;
-
-        while (other != UINT32_MAX && known && left != 0) {
-            const BlendBox &o = boxes_[other];
-
-            if (o.low[0] > o.high[0] ||
-                (o.low[0] < box.high[0] && box.low[0] < o.high[0] &&
-                 o.low[1] < box.high[1] && box.low[1] < o.high[1] &&
-                 !apart(triangle, other))) {
-                break;
-            }
-            other = next_[other];
-            left--;
-        }
-        if (other != UINT32_MAX) {
-            break;
-        }
-    }
-    BlendGroup g{state, triangle, triangle, 1, {}};
-
-    memcpy(g.cover, cover, sizeof cover);
-    groups_.push_back(g);
-}
-
-/* the blend list after the opaque, sorted as finish() sorts it. a change of
- * state costs far more than a triangle here, so join() gathers those of one
- * state where the order does not show */
-void Scene::finish_sets()
-{
-    const auto triangles = static_cast<uint32_t>(blend_indices_.size() / 3);
-
-    /* a raster that sorts each pixel takes the sets as the game drew them */
-    if (blend_ == SA_PC_BLEND_PIXEL) {
-        const auto first = static_cast<uint32_t>(vertices_.size());
-
-        vertices_.insert(vertices_.end(), blend_vertices_.begin(),
-                         blend_vertices_.end());
-        for (const BlendSet &s : blend_sets_) {
-            uint32_t *to = share(s.state, s.count, false, 0.0F, false, false);
-
-            for (uint32_t i = 0; i < s.count; i++) {
-                to[i] = first + blend_indices_[s.first + i];
-            }
-        }
-        return;
-    }
-    const float *v = look();
-    const float *focal = picture_.view.focal, *center = picture_.view.center;
-
-    set_state_.resize(blend_sets_.size());
-    set_of_.resize(triangles);
-    next_.resize(triangles);
-    boxes_.resize(triangles);
-    groups_.clear();
-    blend_points_.resize(blend_vertices_.size());
-    size_t done = 0;
-    for (uint32_t i = 0; i < blend_sets_.size(); i++) {
-        const BlendSet &s = blend_sets_[i];
-        uint32_t same = 0;
-
-        while (same < i && (set_state_[same] != same ||
-                            memcmp(&blend_sets_[same].state, &s.state,
-                                   sizeof s.state) != 0)) {
-            same++;
-        }
-        set_state_[i] = same;
-        for (uint32_t t = s.first / 3; t < (s.first + s.count) / 3; t++) {
-            set_of_[t] = i;
-        }
-        /* a set's corners are its own */
-        const uint32_t from = i == 0 ? 0 : static_cast<uint32_t>(done);
-        done = i + 1 < blend_sets_.size() ? blend_sets_[i + 1].corners
-                                          : blend_vertices_.size();
-        for (uint32_t k = from; k < done; k++) {
-            const float *p = blend_vertices_[k].at;
-
-            if (s.state.flags & BATCH_SCREEN) {
-                blend_points_[k] = {p[0], p[1], 1.0F};
-                continue;
-            }
-            const float z = view_z(p);
-            const float over = z >= 1.0F ? 1.0F / z : 0.0F;
-
-            blend_points_[k] = {
-                focal[0] * over *
-                        (v[0] * p[0] + v[1] * p[1] + v[2] * p[2] + v[3]) +
-                    center[0],
-                focal[1] * over *
-                        (v[4] * p[0] + v[5] * p[1] + v[6] * p[2] + v[7]) +
-                    center[1],
-                z};
-        }
-    }
-    /* what lies in the world, then what lies on the screen */
-    for (int screen = 0; screen < 2; screen++) {
-        by_depth_.clear();
-        for (const BlendSet &s : blend_sets_) {
-            if (s.screen != (screen != 0)) {
-                continue;
-            }
-            for (uint32_t i = s.first; i < s.first + s.count; i += 3) {
-                float z = s.z;
-
-                if (blend_ == SA_PC_BLEND_PIXEL ||
-                    blend_ == SA_PC_BLEND_ORDER) {
-                    z = 0.0F;
-                } else if (s.mesh && blend_ == SA_PC_BLEND_TRIANGLE) {
-                    const uint32_t *c = &blend_indices_[i];
-
-                    z = (blend_points_[c[0]].z + blend_points_[c[1]].z +
-                         blend_points_[c[2]].z) /
-                        3.0F;
-                }
-                /* one that is no number has no order */
-                by_depth_.emplace_back(z == z ? -z : 0.0F, i / 3);
-            }
-        }
-        /* a tie keeps the draws' order, by the triangles' numbers */
-        std::sort(by_depth_.begin(), by_depth_.end());
-        for (const auto &d : by_depth_) {
-            join(d.second, set_of_[d.second]);
-        }
-    }
-    moved_.assign(blend_vertices_.size(), {0, 0});
-    for (uint32_t i = 0; i < groups_.size(); i++) {
-        const BlendGroup &g = groups_[i];
-        uint32_t *to = share(blend_sets_[g.state].state, g.count * 3, false,
-                             0.0F, false, false);
-
-        for (uint32_t t = g.first; t != UINT32_MAX; t = next_[t]) {
-            for (int k = 0; k < 3; k++) {
-                const uint32_t from = blend_indices_[t * 3 + k];
-                auto &m = moved_[from];
-
-                if (m.first != i + 1) {
-                    m = {i + 1, static_cast<uint32_t>(vertices_.size())};
-                    vertices_.push_back(blend_vertices_[from]);
-                }
-                *to++ = m.second;
-            }
-        }
-    }
-}
 #endif
 
 void Scene::finish()
 {
-#ifdef SA_GL1
-    finish_sets();
+#ifdef SA_VR2
+    /* the core sorts each pixel, so what blends goes after the opaque as the
+     * game drew it */
+    const auto corner = static_cast<uint32_t>(vertices_.size());
+
+    vertices_.insert(vertices_.end(), blend_vertices_.begin(),
+                     blend_vertices_.end());
+    for (const Batch &b : blend_batches_) {
+        uint32_t *to = share(b.state, b.count, false);
+
+        for (uint32_t i = 0; i < b.count; i++) {
+            to[i] = corner + blend_indices_[b.first + i];
+        }
+    }
     return;
 #endif
     /* the PowerVR's lists in order: opaque, then blend. a host's sort goes

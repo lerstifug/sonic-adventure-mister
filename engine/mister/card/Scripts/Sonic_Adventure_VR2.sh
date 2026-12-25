@@ -1,6 +1,8 @@
 #!/bin/bash
-# Sonic Adventure over Pinedra SPEC VR2, from MiSTer's Scripts menu, as
-# Sonic_Adventure.sh starts it over OpenGL
+# Sonic Adventure over Pinedra SPEC VR2, from MiSTer's Scripts menu. MiSTer
+# loads cores but starts no programs, so Pinedra's launcher waits for the core
+# and starts the game. it stays until the MiSTer is switched off, and nothing
+# changes at boot
 D=/media/fat/sonicadventure
 for f in play-vr2 launcher.sh lib/libSDL2-2.0.so.0 disc/1ST_READ.BIN; do
   [ -e "$D/$f" ] || { echo "Sonic Adventure: no $D/$f"; exit 1; }

@@ -57,7 +57,7 @@
 #include <string.h>
 #include <time.h>
 
-#if defined(__aarch64__) || defined(SA_HANDHELD)
+#if defined(__aarch64__) || defined(__arm__)
 #include <pthread.h>
 #endif
 
@@ -93,9 +93,7 @@ int pc_png_write(const char *path, uint32_t width, uint32_t height,
 #else
 #define SLIP_NS BEHIND_NS
 #endif
-/* the MiSTer's program for SPEC VR2 is built as a handheld's: OpenGL's stays
- * on the game's thread there, as Pinedra's driver has the other core */
-#if defined(__aarch64__) || defined(SA_HANDHELD)
+#if defined(__aarch64__) || defined(__arm__)
 #define JUDGED 1
 #else
 #define JUDGED 0

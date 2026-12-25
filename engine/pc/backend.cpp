@@ -446,7 +446,7 @@ bool show(sa_engine &engine, uint32_t index)
         pc::PictureUniform uniform;
 
         b.scene.uniform(uniform);
-#ifdef SA_GL1
+#ifdef SA_VR2
         b.raster.indices(b.scene.indices());
 #endif
         if (!b.raster.submit(b.show_slot, uniform, b.scene.clear_color(),
@@ -478,7 +478,7 @@ bool show(sa_engine &engine, uint32_t index)
         }
     }
     scene->uniform(made);
-#ifdef SA_GL1
+#ifdef SA_VR2
     b.raster.indices(scene->indices());
 #endif
     if (!b.raster.submit(room, made, scene->clear_color(), scene->vertices(),
@@ -570,13 +570,12 @@ bool pvr_file(const void *data, uint32_t size, pc::Image &image)
 
 /* where the engine can't be made: why, to options.why, or to stderr without
  * it */
-/* the order the scene gives its blends in. a raster over OpenGL composes none
- * per pixel (engine/gles/raster.cpp, engine/mister/raster.cpp), so its scene
- * sorts the triangles, or under SA_GL1 sets of them. SPEC VR2 sorts them as
- * the PowerVR does (engine/mister/vr2.cpp) */
+/* the order the scene gives its blends in. a raster over OpenGL ES composes
+ * none per pixel (engine/gles/raster.cpp), so its scene sorts the triangles.
+ * SPEC VR2 sorts them as the PowerVR does (engine/mister/vr2.cpp) */
 uint32_t blend_of(const sa_pc_options &options)
 {
-#if defined(SA_GLES) || (defined(SA_GL1) && !defined(SA_VR2))
+#ifdef SA_GLES
     if (options.blend == SA_PC_BLEND_PIXEL) {
         return SA_PC_BLEND_TRIANGLE;
     }
@@ -1505,7 +1504,7 @@ sa_result sa_pc_read_overview(sa_engine *engine, const sa_picture *picture,
     b.raster.wait(room);
     *drawn = b.world.overview(*picture, b.between);
     b.between.uniform(made);
-#ifdef SA_GL1
+#ifdef SA_VR2
     b.raster.indices(b.between.indices());
 #endif
     if (!b.raster.submit(room, made, b.between.clear_color(),

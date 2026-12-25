@@ -91,7 +91,7 @@ struct State {
     uint16_t place = 0;
 };
 
-/* under SA_GL1 a batch's first and count are of the picture's indices, three
+/* under SA_VR2 a batch's first and count are of the picture's indices, three
  * to a triangle, which name its vertices, so triangles share corners */
 struct Batch {
     State state;
@@ -158,7 +158,7 @@ public:
      * middle. 0 for a raster that places none, whose batches all lie in
      * world space */
     float reach() const;
-#ifdef SA_GL1
+#ifdef SA_VR2
     /* the indices the next submit's batches read */
     void indices(const std::vector<uint32_t> &list);
 #endif

@@ -1,2 +1,1 @@
-Sonic Adventure|run.sh
 Sonic Adventure VR2|run-vr2.sh
