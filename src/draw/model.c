@@ -171,7 +171,7 @@ static void draw_framed_tracked(NJS_MODEL *model, Uint32 how)
 /* draw_model's and draw_model_nested's draw, as how says */
 ALWAYS_INLINE void draw_framed(NJS_MODEL *model, Uint32 how)
 {
-    if (!FRAME_DRAWS() || event_skipping) {
+    if (!FRAME_DRAWS_MODELS()) {
         return;
     }
 #ifdef DREAMCAST
@@ -276,6 +276,43 @@ Bool draw_in_view_any_step(Float x, Float y, Float z, Float radius)
 Bool draw_in_view(Float x, Float y, Float z, Float radius)
 {
     return frame_step == 0 && draw_in_view_any_step(x, y, z, radius);
+}
+
+/* draw_reach of object and its siblings, their parent's origin lying base
+ * from the root's */
+static Float reach_from(NJS_OBJECT *object, Float base)
+{
+    Float most = 0.0F;
+    Float at;
+    Float far;
+    NJS_VECTOR v;
+
+    for (; object != NULL; object = object->sibling) {
+        v.x = object->pos[0];
+        v.y = object->pos[1];
+        v.z = object->pos[2];
+        at = base + njScalor(&v);
+        far = at;
+        if (object->model != NULL) {
+            v.x = object->model->center.x;
+            v.y = object->model->center.y;
+            v.z = object->model->center.z;
+            far += njScalor(&v) + object->model->r;
+        }
+        if (far > most) {
+            most = far;
+        }
+        far = reach_from(object->child, at);
+        if (far > most) {
+            most = far;
+        }
+    }
+    return most;
+}
+
+Float draw_reach(NJS_OBJECT *object)
+{
+    return reach_from(object, 0.0F);
 }
 
 void draw_set_light(Float x, Float y, Float z)

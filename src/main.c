@@ -3,6 +3,9 @@
 #include <ninja.h>
 #include <sg_xpt.h>
 #include <shinobi.h>
+#ifdef AICAFLOW_SOUND
+#include <engine/dc/aicaflow/aicaflow_sound.h>
+#endif
 #include <sofdec.h>
 #include <stdlib.h>
 
@@ -80,6 +83,13 @@ extern void ntLDBrowser(void);
 extern Sint8 texture_buffer[];
 extern NJS_MATRIX matrix_stack[];
 #ifdef NONMATCHING
+#if REGION > REGION_JAPAN
+/* The boot screens and the overlays share these settings. The disc
+ * places them in bss outside the sources. */
+int display_mode;
+int text_language;
+int voice_language;
+#endif
 /* 1ST_READ.BIN's tables place the two in B32, the bss whose objects start
  * on a 32-byte boundary. no source of the image defines them. this side
  * defines them here, on a 32-byte boundary too */
@@ -142,6 +152,11 @@ void main(void)
     while (!game_leaving) {
         timer_start();
         ADXT_ExecServer();
+#ifdef AICAFLOW_SOUND
+        /* AICAflow's part of the frame: its reports, and the streams the
+         * server above asked for */
+        aicaflow_sound_frame();
+#endif
         if (!card_notice_busy()) {
             game_mode_step();
         }
@@ -150,6 +165,10 @@ void main(void)
             vmu_frame_update(game_mode);
         }
         sound_send_queue();
+#ifdef AICAFLOW_SOUND
+        /* the effects the queue asked for */
+        aicaflow_sound_effects();
+#endif
         /* @hack redundant: an empty test of hud_hidden, which keeps the image's
          * CMP/PZ (0x8c056d1c); without it, 83 of 113 words differ */
         if (hud_hidden >= 0) {

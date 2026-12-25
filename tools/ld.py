@@ -227,7 +227,7 @@ part it.
 
 Every run has bounds but a head or tail run whose name another run takes.
 SHC's assembly writes them as STARTOF X, (STARTOF X)+(SIZEOF X) and SIZEOF
-X (PORTS.md#coordinated-link). __startof_X and __endof_X lie in the
+X (GCC.md#coordinated-link). __startof_X and __endof_X lie in the
 run's output section. The script assigns __sizeof_X outside every output
 section, so it is an absolute value. image_start lies at the image's start,
 and image_end at its end. The runs' bounds, image_start and image_end are
@@ -242,7 +242,8 @@ own. The script aligns each other run that has bounds.
 The script places .comment, the compiler's name, at address 0, where it
 loads nowhere. It places each DWARF section DEBUG lists there too, under
 its own name. ld fails on any other DWARF section, as one the script
-doesn't place.
+doesn't place. It discards .eh_frame of libgcc.a's members, the unwind
+tables of those GCC compiled from C, which nothing of an image reads.
 
 ld.py fails on SPEC as gcclink.py's read() does.
 
@@ -468,6 +469,7 @@ INCLUDE "{assigned}"
   .rela.dyn : {{ *(.rela.*) *(.rela[A-Z]*) }}
   ASSERT(SIZEOF(.rela.dyn) == 0, "it holds a dynamic relocation")
   .comment 0 : {{ *(.comment) }}
+  /DISCARD/ : {{ *libgcc.a:(.eh_frame) }}
 {debug}}}
 '''
 
