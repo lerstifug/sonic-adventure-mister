@@ -10,7 +10,7 @@ and the Mystic Ruins demo at about half speed.
 
 It was played by a virtual keyboard over SSH: Chaos 0, a restart from the
 save, and the start of Emerald Coast. Nobody has tried a gamepad, listened to
-the sound or picked the entry in the Scripts menu itself yet.
+the sound or started it from the Scripts menu itself yet.
 
 It is the PC game's native slice ([ENGINE.md](../../ENGINE.md#native-game))
 under `NATIVE_HOST=arm32`, cross-compiled on x86-64 Linux or WSL2, from the
@@ -51,14 +51,15 @@ objects that make takes for finished ones. Two at a time stayed within it.
 
 On the SD card:
 
-- `engine/mister/card/` holds what goes to its root: `Scripts/Sonic Adventure.sh`
+- `engine/mister/card/` holds what goes to its root: `Scripts/Sonic_Adventure.sh`
   and `sonicadventure/`.
 - `sonicadventure/` also needs the stripped `play`, the disc's files in
   `disc/`, and from the SDK `standalone/launcher.sh`, `lib/libGL.so.1` and
   `lib/libSDL2-2.0.so.0` in `lib/`, and `core/Pinedra SDK.rbf` as
   `core/Sonic Adventure.rbf`.
 
-"Sonic Adventure" in the Scripts menu starts it. MiSTer loads cores but starts
+"Sonic_Adventure" in the Scripts menu starts it. Its name has no space, as
+MiSTer runs a script by its unquoted path. MiSTer loads cores but starts
 no programs, so the entry starts Pinedra's launcher, which waits for the core
 and stays until the MiSTer is switched off. Nothing changes at boot. Holding
 select and start for a moment quits to MiSTer's menu.
