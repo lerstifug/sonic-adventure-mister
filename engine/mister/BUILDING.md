@@ -170,6 +170,18 @@ tried. Where the player has chosen no clock, the Scripts entry writes
 4:3. When MiSTer loads another core, the game ends without a word, since the
 memory is that core's then.
 
+With sound, Emerald Coast ran at 30 pictures a second and Sky Deck's third act
+at 28. Without it, 51 acts, bosses, towns and minigames each ran for about 20
+seconds, the player running and jumping, and nearly all held 30. Sky Chase
+runs at 60.
+
+The game keeps its own 59.94 Hz clock, which nothing ties to the screen's
+refresh. In some runs a picture now and then stays up for three refreshes and
+the next for one, where each should have two.
+
+MiSTer gives a pad its player number at its first button press, so a stick
+does nothing before that.
+
 `SA_VR2_TIMES=100` prints a line each 100 pictures: what placing and writing
 took, the core's own time, and the textures held, of 16 MB.
 
