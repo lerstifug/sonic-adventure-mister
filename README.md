@@ -22,7 +22,7 @@ This is a port of [reshaped/sonic-adventure](https://github.com/reshaped/sonic-a
 
 | | |
 |---|---|
-| Picture | 640x480 at up to 30 fps, 4:3 |
+| Picture | 640x480 in 4:3 or 854x480 in 16:9, or 540 lines of either, at up to 30 fps |
 | Discs | Japan 1.007 (HDR-0001) and US 1.005 (MK-51000) |
 | Sound | Music, voices and effects, without the Dreamcast's echo and reverb |
 | Movies | Yes |
@@ -33,7 +33,7 @@ Emerald Coast and Sky Deck, one of the heaviest stages, hold 30 fps. An earlier 
 
 **Known limits**
 
-- 16:9 doesn't work: a wide picture shows as 4:3.
+- 60 fps is out of reach: in a test of Emerald Coast, one frame in ten managed it.
 - Now and then a frame stays up a little too long and the next one is short, because the game's clock isn't tied to the screen's.
 - A pad's stick does nothing until you press one of its buttons.
 - The European disc hasn't been tried.
@@ -62,6 +62,19 @@ Emerald Coast and Sky Deck, one of the heaviest stages, hold 30 fps. An earlier 
 | Select + Start, held | Quits to MiSTer's menu |
 
 The Dreamcast looked around by the D-pad. Here the right stick does everything the D-pad did besides menus: it also switches the camera in Twinkle Circuit and zooms in the Chao gardens. It never moves the player or a menu.
+
+### Widescreen
+
+Add these lines to `sonicadventure/settings.txt` on the SD card:
+
+```
+aspect 16:9
+resolution 2
+```
+
+`aspect 16:9` shows a third more of the world to the sides. You can also switch in the game: hold **L + R** and tap **Right** on the D-pad. The title, menus and movies stay 4:3, with black bars.
+
+`resolution 2` draws 960x540, or 720x540 in 4:3, which doubles exactly to 1080p. It's sharper on HDMI. Leave it out for a CRT, where 480 lines fit best.
 
 A build accepts only its own region's disc. The Japanese and US games keep separate progress, even on the same memory card file.
 

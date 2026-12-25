@@ -14,6 +14,7 @@
 
 #include "collision/world.h"
 #include "live.h"
+#include "main.h"
 #include "native.h"
 #include "ninja/njkamui.h"
 #include "play_math.h"
@@ -3057,6 +3058,22 @@ void __real_frame_wait(void);
 int32_t __real_kmRender(void);
 int sa1_frame_shown;
 
+/* the title and the menus are 4:3 pictures in a 16:9 one. the title's ripples
+ * past its edges, which a 4:3 screen cuts off, and here bands down the sides
+ * do */
+static void bands_draw(void)
+{
+    if (picture_open && port_draw_aspect != 1.0F &&
+        (game_mode == GAME_MODE_TITLE || game_mode == GAME_MODE_MENU ||
+         game_mode == GAME_MODE_MENU_RUN)) {
+        float side = SCREEN_MIDDLE_X * (1.0F - port_draw_aspect);
+
+        sa1_record_band(0.0F, 0.0F, side, SCREEN_HEIGHT, 0xff000000);
+        sa1_record_band(SCREEN_WIDTH - side, 0.0F, SCREEN_WIDTH, SCREEN_HEIGHT,
+                        0xff000000);
+    }
+}
+
 /* the picture ends as frame_wait begins, with the overlay over it. the next
  * picture begins with its first draw. a frame draw_off holds back, as on a
  * skip or a load, is dropped. so is a split frame's second picture that
@@ -3069,6 +3086,7 @@ void __wrap_frame_wait(void)
     if (draw_off == TRUE || (split_shown && present_shown(0) != SHOWN_BOTH)) {
         sa1_picture_drop();
     } else {
+        bands_draw();
         overlay_draw();
         sa1_picture_end();
     }

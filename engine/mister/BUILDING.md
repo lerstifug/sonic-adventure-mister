@@ -144,8 +144,17 @@ The core runs at 100 MHz. Its menu also has 133 MHz, an overclock that was not
 tried. Where the player has chosen no clock, the Scripts entry writes
 100 MHz to `/media/fat/config/Sonic Adventure VR2.CFG`.
 
-**16:9 is not done**: `Raster::wide` does nothing, and a wide picture shows as
-4:3. When MiSTer loads another core, the game ends without a word, since the
+**16:9** is drawn 854 pixels wide, or 960 at `resolution 2`, and 4:3 is 640 or
+720. The core tells MiSTer each picture's size, and its scaler keeps the pixels
+square, so a 4:3 picture gets bars and a 16:9 one fills a wide screen. The
+analog output squeezes every width into its 640. The title and the menus keep
+their 4:3 art, with bars drawn by `engine/sa1/records.c`.
+
+The core draws Sky Deck's third act in 16 ms at 640x480, 21 at 854x480 and 25 at
+960x540, of the 33 a picture has. Eight other stages and fields took 8 to 23 at
+960x540.
+
+When MiSTer loads another core, the game ends without a word, since the
 memory is that core's then.
 
 With sound, Emerald Coast ran at 30 pictures a second and Sky Deck's third act

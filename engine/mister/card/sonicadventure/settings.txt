@@ -4,6 +4,10 @@ disc disc
 # 1 is 640 by 480, which the MiSTer keeps up with
 size 1
 fps 30
+# 16:9 for a wide screen, or 4:3
+aspect 4:3
+# 1 draws 480 lines, and 2 draws 540, which double to 1080 on HDMI
+resolution 1
 # the Dreamcast's L and R are the shoulders, and the triggers behind them
 pad l leftshoulder
 pad l lefttrigger

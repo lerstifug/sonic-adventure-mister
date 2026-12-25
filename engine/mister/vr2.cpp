@@ -52,7 +52,14 @@ constexpr uint32_t FENCE = core::CONTROL + 0x1000;
 /* a picture's packets fill a block of the ring, so none crosses its end */
 constexpr uint32_t BLOCK = 16;
 constexpr uint32_t RING_WORDS = 1024;
-constexpr uint32_t STRIDE = WIDTH * 4;
+/* a picture's size in pixels, by whether it is large and whether 16:9. they are
+ * square, and MiSTer shows a picture by its size, so the player's screen takes
+ * each shape whole. a large one doubled fills 1080 lines */
+constexpr uint32_t ACROSS[2][2] = {{WIDTH, 854}, {720, 960}};
+constexpr uint32_t DOWN[2] = {HEIGHT, 540};
+/* a row starts at a multiple of the 256 bytes the scaler reads at a time */
+constexpr uint32_t STRIDE = 960 * 4;
+static_assert(STRIDE % 256 == 0, "a picture's rows");
 constexpr uint64_t PATIENCE_NS = 3000000000U;
 
 /* in a room, after the parameters: the registers and the frame's descriptor */
@@ -222,6 +229,13 @@ struct Raster::Impl {
     std::string broken;
     std::string device;
     bool readback = false;
+    bool wide = false; /* the caller's: each picture takes it along */
+    bool large = false;
+    uint32_t across = WIDTH; /* the picture's pixels in a row, */
+    uint32_t down = HEIGHT;  /* its rows, */
+    float stretch = 1.0F;    /* and both for each of WIDTH's and HEIGHT's */
+    float rise = 1.0F;
+    uint32_t shown[SCREENS] = {}; /* those of each screen's picture */
     std::vector<uint32_t> frames; /* the picture each frame last held, or 0 */
     std::vector<Texture> textures;
     std::vector<uint32_t> free;
@@ -428,8 +442,11 @@ void Raster::Impl::place(const PictureUniform &p, const Vertex *v, uint32_t n)
     float m[12];
 
     for (int j = 0; j < 4; j++) {
-        m[j] = p.project[0] * p.view[j] + p.project[2] * p.view[8 + j];
-        m[4 + j] = p.project[1] * p.view[4 + j] + p.project[3] * p.view[8 + j];
+        m[j] = (p.project[0] * p.view[j] + p.project[2] * p.view[8 + j]) *
+               stretch;
+        m[4 + j] =
+            (p.project[1] * p.view[4 + j] + p.project[3] * p.view[8 + j]) *
+            rise;
         m[8 + j] = p.view[8 + j];
     }
     if (spots.size() < n) {
@@ -570,8 +587,8 @@ void Raster::Impl::clip(const PictureUniform &p, const Vertex *const v[3],
         /* the pixel times its depth, which a cut moves along a line */
         if (screen) {
             c.z = a[2];
-            c.x = a[0] * c.z;
-            c.y = a[1] * c.z;
+            c.x = a[0] * stretch * c.z;
+            c.y = a[1] * rise * c.z;
         } else {
             float eye[3];
 
@@ -581,8 +598,8 @@ void Raster::Impl::clip(const PictureUniform &p, const Vertex *const v[3],
                 eye[j] = row[0] * a[0] + row[1] * a[1] + row[2] * a[2] + row[3];
             }
             c.z = eye[2];
-            c.x = p.project[0] * eye[0] + p.project[2] * c.z;
-            c.y = p.project[1] * eye[1] + p.project[3] * c.z;
+            c.x = (p.project[0] * eye[0] + p.project[2] * c.z) * stretch;
+            c.y = (p.project[1] * eye[1] + p.project[3] * c.z) * rise;
         }
         c.u = v[i]->uv[0] * (scale != nullptr ? scale[0] : 1.0F);
         c.v = v[i]->uv[1] * (scale != nullptr ? scale[1] : 1.0F);
@@ -668,7 +685,8 @@ void Raster::Impl::batch(const PictureUniform &p, const Vertex *vertices,
         for (const uint32_t *i = at; i != end; i++) {
             const float *a = vertices[*i].at;
 
-            spots[*i] = Spot{a[0], a[1], 1.0F / a[2], a[2]};
+            spots[*i] =
+                Spot{a[0] * stretch, a[1] * rise, 1.0F / a[2], a[2]};
         }
     }
     for (; at != end; at += 3) {
@@ -718,8 +736,8 @@ void Raster::Impl::batch(const PictureUniform &p, const Vertex *vertices,
             clip(p, v, screen, near_z, scale, offset_mask);
             continue;
         }
-        const auto w = static_cast<float>(WIDTH);
-        const auto h = static_cast<float>(HEIGHT);
+        const auto w = static_cast<float>(across);
+        const auto h = static_cast<float>(down);
 
         if ((x.x < 0.0F && y.x < 0.0F && z.x < 0.0F) ||
             (x.y < 0.0F && y.y < 0.0F && z.y < 0.0F) ||
@@ -797,8 +815,8 @@ void Raster::Impl::registers(const PictureUniform &p, uint32_t clear,
     const uint32_t color = clear | 0xff000000U;
     const uint32_t words[15] = {
         0,           1U << 20 | FOG_NONE << 22 | 1U << 29, 0, 0, 0,
-        bits(BACK_DEPTH), color, bits(static_cast<float>(WIDTH)), 0,
-        bits(BACK_DEPTH), color, 0, bits(static_cast<float>(HEIGHT)),
+        bits(BACK_DEPTH), color, bits(static_cast<float>(across)), 0,
+        bits(BACK_DEPTH), color, 0, bits(static_cast<float>(down)),
         bits(BACK_DEPTH), color};
 
     for (uint32_t i = 0; i < 15; i++) {
@@ -876,6 +894,9 @@ bool Raster::open(const RasterOptions &options, std::string &why)
     Impl &r = *impl_;
 
     r.readback = options.readback;
+    r.large = options.resolution > 1;
+    r.down = DOWN[r.large];
+    r.rise = static_cast<float>(r.down) / static_cast<float>(HEIGHT);
     r.frames.resize(options.frames, 0);
     if (!core::open(why)) {
         return false;
@@ -1117,6 +1138,9 @@ bool Raster::submit(uint32_t frame, const PictureUniform &picture,
     r.last = nullptr;
     const uint64_t waited = now_ns();
 
+    r.across = ACROSS[r.large][r.wide];
+    r.stretch = static_cast<float>(r.across) / static_cast<float>(WIDTH);
+    r.shown[number % SCREENS] = r.across;
     r.place(picture, vertices.data(), static_cast<uint32_t>(vertices.size()));
     const uint64_t placed = now_ns();
 
@@ -1146,7 +1170,7 @@ bool Raster::submit(uint32_t frame, const PictureUniform &picture,
     memcpy(core::at(at + FRAME_IN), described, sizeof described);
 
     const uint32_t packets[BLOCK] = {
-        7U << 24, SHOWN[number % SCREENS], WIDTH | HEIGHT << 16, STRIDE,
+        7U << 24, SHOWN[number % SCREENS], r.across | r.down << 16, STRIDE,
         9U << 24, at + FRAME_IN,
         4U << 24,
         5U << 24, FENCE, number,
@@ -1162,8 +1186,9 @@ bool Raster::submit(uint32_t frame, const PictureUniform &picture,
     return true;
 }
 
-void Raster::wide(bool)
+void Raster::wide(bool on)
 {
+    impl_->wide = on;
 }
 
 bool Raster::broken(std::string &why) const
@@ -1224,14 +1249,17 @@ bool Raster::read(uint32_t frame, void *rgba)
         !r.broken.empty() || !r.wait_for(number, why)) {
         return false;
     }
-    std::vector<uint32_t> row(WIDTH);
+    const uint32_t across = r.shown[number % SCREENS];
+    std::vector<uint32_t> row(across);
     auto *to = static_cast<uint8_t *>(rgba);
 
     for (uint32_t y = 0; y < HEIGHT; y++) {
-        memcpy(row.data(), core::at(SHOWN[number % SCREENS] + y * STRIDE),
-               STRIDE);
+        memcpy(row.data(),
+               core::at(SHOWN[number % SCREENS] +
+                        y * r.down / HEIGHT * STRIDE),
+               static_cast<size_t>(across) * 4);
         for (uint32_t x = 0; x < WIDTH; x++, to += 4) {
-            const uint32_t c = argb(row[x]) | 0xff000000U;
+            const uint32_t c = argb(row[x * across / WIDTH]) | 0xff000000U;
 
             memcpy(to, &c, 4);
         }
