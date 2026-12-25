@@ -68,7 +68,12 @@ console's addresses, so the narrow copy names each address of console RAM
 the game's C holds through NATIVE_RAM, by RAM's counts: the same byte of the
 block the host's runner holds (engine/psp/psp.h). A narrow unit reaches the
 console's registers and its store queues, by REGISTER and QUEUES, in the
-zeros that header declares for them"""
+zeros that header declares for them.
+
+--mapped, with either of the two, is for a host of 4-byte pointers that maps
+the console's RAM where the console has it, as 32-bit ARM Linux can: each
+address of RAM stays as the source spells it. Its kernel holds the registers'
+and the store queues' addresses, so REGISTER and QUEUES stand there too"""
 import re
 import sys
 from pathlib import Path
@@ -612,7 +617,7 @@ def ram(path, text):
     return text
 
 
-def tree(dest, narrow=False):
+def tree(dest, narrow=False, mapped=False):
     # a copy over the sources would rewrite them in place, and one among them would read itself as sources and
     # remove each source it doesn't stand for. a link that takes a root of the copy to the sources does the same
     for root in ROOTS:
@@ -647,7 +652,7 @@ def tree(dest, narrow=False):
         for old, replacement, *count in (*SITES.get(path.as_posix(), ()),
                                          *(NARROW_SITES if narrow else WIDE_SITES).get(path.as_posix(), ())):
             text = replaced(path, text, old, replacement, *count)
-        if narrow:
+        if narrow and not mapped:
             text = ram(path.as_posix(), text)
         text = console(path.as_posix(), text)
         for pattern, replacement in BACKEND:
@@ -737,29 +742,36 @@ def preprocessed(dest, path):
     path.write_text(laid(text), errors='surrogateescape')
 
 
-def narrowed(path):
-    """a unit's preprocessed C as a host of 4-byte pointers takes it"""
+def narrowed(path, mapped=False):
+    """a unit's preprocessed C as a host of 4-byte pointers takes it. a
+    mapped one has RAM at the console's addresses"""
     text = path.read_text(errors='surrogateescape')
     text = rewritten(path, text, HOOKS)
     text = rewritten(path, text, QUEUES)
     text = in_code(text, lambda code: REGISTER.sub(r'\1(console_registers + (\2UL & 0xffffUL)))', code))
     here = reads(text)
-    wanted = sum(count for source, count in RAM_CASTS.items() if here(source))
-    text, found = RAM_CAST.subn(r'\1(console_ram + ((\2UL & 0x00ffffffUL) - 0x00900000UL))', text)
+    wanted = 0 if mapped else sum(count for source, count in RAM_CASTS.items() if here(source))
+    found = 0
+    if not mapped:
+        text, found = RAM_CAST.subn(r'\1(console_ram + ((\2UL & 0x00ffffffUL) - 0x00900000UL))', text)
     if found != wanted:
         sys.exit(f"{path}: holds {found} pointers that are addresses of console RAM, where marks.py's RAM_CASTS "
                  f'gives the tables it reads {wanted}')
     text = in_code(text, lambda code: UNSUFFIXED.sub(r'\1F', LONG_FLOAT.sub('double', code)))
+    if mapped:
+        # a comment starts at an @ in 32-bit ARM's assembly, which names a symbol's type after a %
+        text = text.replace(', @object\\n', ', %object\\n')
     path.write_text(laid(text), errors='surrogateescape')
 
 
 def main():
-    args = sys.argv[1:]
+    mapped = '--mapped' in sys.argv
+    args = [a for a in sys.argv[1:] if a != '--mapped']
     if args[0] == 'tree':
         narrow = '--narrow' in args
-        tree(Path([a for a in args[1:] if a != '--narrow'][0]), narrow)
+        tree(Path([a for a in args[1:] if a != '--narrow'][0]), narrow, mapped)
     elif args[0] == 'narrow':
-        narrowed(Path(args[1]))
+        narrowed(Path(args[1]), mapped)
     elif args[0] == 'ninja':
         path = Path(args[1])
         text = path.read_text(errors='surrogateescape')

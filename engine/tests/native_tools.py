@@ -695,10 +695,11 @@ class Asm2c(unittest.TestCase):
         # calls leave it
         text = self.written(SOURCE)
         self.assertIn('\n#if defined(__x86_64__) && defined(_WIN64)\n', text)
-        self.assertIn('\n#elif (defined(__x86_64__) && !defined(_WIN32)) || defined(__aarch64__) || defined(__PSP__) || '
-                      'defined(_EE)\n', text)
+        self.assertIn('\n#elif (defined(__x86_64__) && !defined(_WIN32)) || defined(__aarch64__) || defined(__arm__) || '
+                      'defined(__PSP__) || defined(_EE)\n', text)
         self.assertIn('#if defined(__PSP__) || defined(_EE)\n    __asm__ volatile("swc1 $f0, %0" : "=m"(F.f[0]));\n'
-                      '#elif defined(__aarch64__)\n    __asm__ volatile("str s0, %0" : "=m"(F.f[0]));\n#else\n'
+                      '#elif defined(__aarch64__)\n    __asm__ volatile("str s0, %0" : "=m"(F.f[0]));\n'
+                      '#elif defined(__arm__)\n    __asm__ volatile("vstr s0, %0" : "=Uv"(F.f[0]));\n#else\n'
                       '    __asm__ volatile("movss %%xmm0, %0" : "=m"(F.f[0]));\n#endif\n', text)
         self.assertNotIn('__i386__', text)
 
@@ -1760,6 +1761,85 @@ class Refs(unittest.TestCase):
             subprocess.run([*clang, '-o', asm, ir], check=True)
             stores = re.findall(r'^\t(st\w+)\t(\w)', asm.read_text(), re.M)
         self.assertEqual(stores, [('str', 'w'), ('strh', 'w'), ('strb', 'w')])
+
+    def test_arm32_gives_x86_64s_fused_sums_shifts_and_unsigned_numbers(self):
+        def lowered(line):
+            return refs.Pass(0, False, False, False, True).run(line).split('\n')
+        fused = '  %s = call float @llvm.fmuladd.f32(float %a, float noundef %b, float %c)'
+        self.assertEqual(lowered(fused),
+                         ['  %ref.1 = fpext float %a to double', '  %ref.2 = fpext float %b to double',
+                          '  %ref.3 = fpext float %c to double', '  %ref.4 = fmul double %ref.1, %ref.2',
+                          '  %ref.5 = fadd double %ref.4, %ref.3', '  %s = fptrunc double %ref.5 to float'])
+        self.assertEqual(lowered('  %s = lshr exact i64 %a, %n, !dbg !7'),
+                         ['  %ref.1 = and i64 %n, 63', '  %s = lshr exact i64 %a, %ref.1, !dbg !7'])
+        # a constant count needs no cut
+        self.assertEqual(lowered('  %s = shl i32 %a, 4'), ['  %s = shl i32 %a, 4'])
+        self.assertEqual(lowered('  %n = fptoui float %f to i16'),
+                         ['  %ref.1 = fcmp olt float %f, 0.0', '  %ref.2 = fptosi float %f to i32',
+                          '  %ref.3 = fptoui float %f to i32',
+                          '  %ref.4 = select i1 %ref.1, i32 %ref.2, i32 %ref.3', '  %n = trunc i32 %ref.4 to i16'])
+        self.assertEqual(lowered('  %n = fptoui float %f to i32')[-1],
+                         '  %n = select i1 %ref.1, i32 %ref.2, i32 %ref.3')
+        # and as clang writes them where it heeds the rounding
+        strict = '@llvm.experimental.constrained.'
+        rounds = 'metadata !"round.dynamic", metadata !"fpexcept.ignore"'
+        lines = lowered(f'  %s = tail call float {strict}fmuladd.f32(float %a, float 2.0, float %c, {rounds}) #5')
+        self.assertIn(f'  %ref.5 = call double {strict}fadd.f64(double %ref.4, double %ref.3, {rounds})', lines)
+        self.assertIn(f'  %s = call float {strict}fptrunc.f32.f64(double %ref.5, {rounds})', lines)
+        self.assertEqual(sum(line.startswith('declare ') for line in lines), 2)
+        self.assertEqual(lowered(f'  %n = call i32 {strict}fptoui.i32.f32(float %f, metadata !"fpexcept.ignore") #5')[-1],
+                         '  %n = select i1 %ref.1, i32 %ref.2, i32 %ref.3')
+        self.assertEqual(lowered(f'  %f = call float {strict}sitofp.f32.i32(i32 %n, {rounds}) #5'),
+                         ['  %f = sitofp i32 %n to float'])
+        # a constant's stays, for the optimizer would fold it to the nearest
+        constant = f'  %f = call float {strict}sitofp.f32.i32(i32 16777219, {rounds}) #5'
+        self.assertEqual(lowered(constant), [constant])
+        # another host's IR stays as it was
+        self.assertEqual(refs.Pass().run(fused), fused)
+
+    def test_a_fused_sum_under_arm32_rounds_once(self):
+        # the lowered IR is any host's, so x86-64 runs it, toward zero as the slice does, against its C library's fmaf
+        if not shutil.which('clang') or os.uname().machine != 'x86_64':
+            self.skipTest('no clang for x86-64')
+        with tempfile.TemporaryDirectory() as name:
+            c, ir, main, program = (Path(name) / end for end in ('a.c', 'a.ll', 'm.c', 'm'))
+            c.write_text('float sum(float a, float b, float c) { return a * b + c; }\n')
+            main.write_text(r'''#include <fenv.h>
+#include <math.h>
+#include <stdint.h>
+#include <string.h>
+float sum(float a, float b, float c);
+int main(void)
+{
+    uint32_t seed = 1;
+    fesetround(FE_TOWARDZERO);
+    for (int i = 0; i < 300000; i++) {
+        float f[3], ours, theirs;
+        for (int k = 0; k < 3; k++) {
+            uint32_t word;
+            seed = seed * 1664525U + 1013904223U;
+            word = (seed >> 9) | (100U + (seed >> 3) % 50U) << 23 | (seed & 1U) << 31;
+            memcpy(&f[k], &word, 4);
+        }
+        if (i % 3 == 0) {
+            f[2] = -(f[0] * f[1]);
+        }
+        ours = sum(f[0], f[1], f[2]);
+        theirs = fmaf(f[0], f[1], f[2]);
+        if (memcmp(&ours, &theirs, 4) != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+''')
+            for rounding in ([], ['-frounding-math']):
+                subprocess.run(['clang', '-O2', '-ffp-contract=on', *rounding, '-S', '-emit-llvm', '-Xclang',
+                                '-disable-llvm-passes', '-o', ir, c], check=True)
+                ir.write_text(refs.Pass(0, False, False, False, True).run(ir.read_text(), ir))
+                self.assertNotIn('fmuladd', re.sub(r'^declare.*$', '', ir.read_text(), flags=re.M))
+                subprocess.run(['clang', '-O2', '-frounding-math', '-o', program, ir, main, '-lm'], check=True)
+                self.assertEqual(subprocess.run([program]).returncode, 0)
 
 
 # what a slice's objects need of stubs.py, as nm and readelf give it: a call of a console service, a read of a

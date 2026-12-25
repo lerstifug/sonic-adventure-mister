@@ -29,10 +29,24 @@ NATIVE_ARM64 := $(filter arm64,$(NATIVE_HOST))
 NATIVE_SYSROOT ?=
 ARM64_CPU ?= cortex-a35
 ARM64_BINUTILS := aarch64-linux-gnu-
-ifneq ($(filter-out linux windows arm64,$(NATIVE_HOST)),)
-$(error NATIVE_HOST=$(NATIVE_HOST): not linux, windows or arm64)
+# NATIVE_HOST=arm32 builds it for 32-bit ARM Linux, the MiSTer's (engine/mister/
+# BUILDING.md), by clang and the binutils and C library of ARM32_TOOLCHAIN,
+# Arm's GNU toolchain for arm-none-linux-gnueabihf. A host whose pointers hold
+# 4 bytes marks none, so the slice takes marks.py's narrow copy. Its kernel
+# keeps the top gigabyte, where the store queues and the SH-4's registers
+# lie, and the copy names those in zeros of the runner's (native.h)
+NATIVE_ARM32 := $(filter arm32,$(NATIVE_HOST))
+ARM32_TOOLCHAIN ?= $(HOME)/arm32-toolchain/toolchain
+ARM32_CPU ?= cortex-a9
+ARM32_BINUTILS := $(ARM32_TOOLCHAIN)/bin/arm-none-linux-gnueabihf-
+ARM32_SYSROOT := $(ARM32_TOOLCHAIN)/arm-none-linux-gnueabihf/libc
+# either ARM, whose C++ is this fragment's to build
+NATIVE_ARM := $(NATIVE_ARM64)$(NATIVE_ARM32)
+NATIVE_PREFIX := $(if $(NATIVE_ARM64),$(ARM64_BINUTILS))$(if $(NATIVE_ARM32),$(ARM32_BINUTILS))
+ifneq ($(filter-out linux windows arm64 arm32,$(NATIVE_HOST)),)
+$(error NATIVE_HOST=$(NATIVE_HOST): not linux, windows, arm64 or arm32)
 endif
-NATIVE    ?= build/engine/native$(if $(NATIVE_WINDOWS),-windows)$(if $(NATIVE_ARM64),-arm64)
+NATIVE    ?= build/engine/native$(if $(NATIVE_WINDOWS),-windows)$(if $(NATIVE_ARM),-$(NATIVE_ARM))
 NATIVE_EXE := $(if $(NATIVE_WINDOWS),.exe)
 LLVM_MINGW_RELEASE := 20261020
 LLVM_MINGW_AT := https://github.com/mstorsjo/llvm-mingw/releases/download/$(LLVM_MINGW_RELEASE)
@@ -51,7 +65,7 @@ $(LLVM_MINGW)/bin/ld.lld: $(LLVM_MINGW).tar.xz
 $(LLVM_MINGW_FETCHED): $(LLVM_MINGW)/bin/ld.lld
 	$(Q)$(call receipt,tools/llvm-mingw,$(LLVM_MINGW_PIN))
 NATIVE_TOOLCHAIN := $(if $(NATIVE_WINDOWS),$(LLVM_MINGW_FETCHED))
-NATIVE_NM := $(if $(NATIVE_WINDOWS),$(LLVM_MINGW)/bin/llvm-nm,$(if $(NATIVE_ARM64),$(ARM64_BINUTILS))nm)
+NATIVE_NM := $(if $(NATIVE_WINDOWS),$(LLVM_MINGW)/bin/llvm-nm,$(NATIVE_PREFIX)nm)
 NATIVE_COFF := $(if $(NATIVE_WINDOWS),engine/tools/coff.py)
 ifneq ($(NATIVE_WINDOWS),)
 ifneq ($(filter-out 0,$(NATIVE_DOMAIN)),)
@@ -85,6 +99,12 @@ $(error NATIVE_HOST=arm64 needs NATIVE_SYSROOT, a directory with ARM64 Linux's u
 	usr/lib/aarch64-linux-gnu: see engine/arm64/BUILDING.md)
 endif
 endif
+ifneq ($(NATIVE_ARM32),)
+ifeq ($(wildcard $(ARM32_SYSROOT)/usr/lib/libc.so),)
+$(error NATIVE_HOST=arm32 needs ARM32_TOOLCHAIN, Arm's GNU toolchain for arm-none-linux-gnueabihf: see \
+	engine/mister/BUILDING.md)
+endif
+endif
 endif
 ifneq ($(filter native play $(NATIVE)/%,$(MAKECMDGOALS)),)
 ifneq ($(filter-out $(wildcard $(NATIVE_GEN_C)),$(NATIVE_GEN_C)),)
@@ -112,7 +132,7 @@ $(call record,$(NATIVE)/sources.txt,$(sort $(NATIVE_SOURCES)))
 $(NATIVE)/marked.mk: engine/tools/marks.py engine/dc/dreamcast.h $(NATIVE_SOURCES) $(NATIVE)/sources.txt \
 		$(NATIVE_MK) $(NATIVE)/request.txt $(C_TOOLS) $(IMAGE_TOOLS)
 	@$(call status,marks,$(NATIVE_TREE))
-	$(Q)python3 engine/tools/marks.py tree $(NATIVE_TREE)
+	$(Q)python3 engine/tools/marks.py tree $(if $(NATIVE_ARM32),--narrow --mapped )$(NATIVE_TREE)
 	$(Q)echo '# $(NATIVE_TREE) is current' > $@
 include $(NATIVE)/marked.mk
 endif
@@ -126,7 +146,11 @@ endif
 # UCRT's _errno is a function
 # SHC's char is signed, as x86-64's is, where ARM64's is not
 NATIVE_ARCH := $(if $(NATIVE_WINDOWS),--target=x86_64-w64-mingw32)$(if $(NATIVE_ARM64),--target=aarch64-linux-gnu \
-	-mcpu=$(ARM64_CPU) -fsigned-char)
+	-mcpu=$(ARM64_CPU) -fsigned-char)$(if $(NATIVE_ARM32),--target=arm-none-linux-gnueabihf \
+	--gcc-toolchain=$(ARM32_TOOLCHAIN) -mcpu=$(ARM32_CPU) -mfloat-abi=hard -mfpu=vfpv3 -fsigned-char \
+	-Wno-unsupported-floating-point-opt)
+# The Cortex-A9's NEON rounds to nearest whatever FPSCR says, so no code of
+# the slice's takes it: vfpv3 has none
 # NATIVE_OPT, NATIVE, NATIVE_DOMAIN, NATIVE_HOST and
 # NATIVE_EXPLORE come from the environment, as make refuses a setting it
 # doesn't list, and a record holds each: the request, or NATIVE_EXPLORE's own.
@@ -136,7 +160,7 @@ NATIVE_OPT ?= -O2
 NATIVE_DOMAIN ?= 0
 NATIVE_CHECK ?=
 # What refs.py lowers for ARM64's backend alone, as its head says
-NATIVE_LOWER := $(if $(NATIVE_ARM64),--arm64)
+NATIVE_LOWER := $(if $(NATIVE_ARM),--$(NATIVE_ARM))
 NATIVE_REFS := --base $(NATIVE_DOMAIN) $(NATIVE_CHECK) $(NATIVE_LOWER)
 # NATIVE_EXPLORE=1, from the environment too, builds past what the slice's
 # tables don't allow, so that a build reaches its next missing name. stubs.py
@@ -152,6 +176,9 @@ NATIVE_EXPLORED := $(NATIVE)/explore.id
 ifneq ($(filter native pc play $(NATIVE)/%,$(MAKECMDGOALS)),)
 $(call record,$(NATIVE_EXPLORED),$(if $(NATIVE_EXPLORING),explore,fail))
 endif
+# The slice rounds toward zero. clang heeds -frounding-math on 32-bit ARM only
+# when told to, and else folds a constant's sum there to the nearest
+NATIVE_ROUNDING := -frounding-math$(if $(NATIVE_ARM32), -Xclang -fexperimental-strict-floating-point)
 # The non-matching code takes the compiler's own stddef.h and stdint.h, as
 # make dc's takes GCC's
 NATIVE_RESOURCE := $(shell $(NATIVE_CC) -print-resource-dir 2>/dev/null)
@@ -166,7 +193,7 @@ NATIVE_CFLAGS := $(NATIVE_ARCH) -std=gnu89 -ffreestanding -nostdinc -isystem $(N
 # a float, and so does R10's -double=float. marks.py then marks what the pass
 # has read, and refs.py lowers what the front end made of the marks, so the
 # optimizer runs on its IR
-NATIVE_PASS_CFLAGS := $(filter-out -ffp-contract=off,$(NATIVE_CFLAGS)) $(if $(NATIVE_ARM64),,-mfma) -frounding-math
+NATIVE_PASS_CFLAGS := $(filter-out -ffp-contract=off,$(NATIVE_CFLAGS)) $(if $(NATIVE_ARM),,-mfma) $(NATIVE_ROUNDING)
 # $(call native_pass,INCLUDES,RELEASE,SHC'S FLAGS) compiles $< to $@ through
 # both passes, under $(call native_pass_flags,RELEASE,SHC'S FLAGS). A source
 # whose double is a float calls the runtime's frexp, which takes a float, as
@@ -194,7 +221,7 @@ $(foreach s,$(NATIVE_DOUBLE_FLOAT),$(eval $(NATIVE)/obj/$s.o: private SDK += -do
 native_pass = $(NATIVE_CC) $(call native_pass_flags,$2,$3) $1 -E -MD -MP -MT $@ -MF $(@:.o=.d) \
 	-o $(@:.o=.i) $< && \
 	python3 tools/floats.py --shc $2 $(filter -fpu=single -double=float -aggressive=2,$3) $(@:.o=.i) && \
-	python3 engine/tools/marks.py mark $(NATIVE_TREE) $(@:.o=.i) && \
+	python3 engine/tools/marks.py $(if $(NATIVE_ARM32),narrow --mapped,mark $(NATIVE_TREE)) $(@:.o=.i) && \
 	$(NATIVE_CC) $(call native_pass_flags,$2,$3) -S -emit-llvm -Xclang -disable-llvm-passes -o $(@:.o=.ll) $(@:.o=.i) && \
 	python3 engine/tools/refs.py $(@:.o=.ll) $(NATIVE_REFS) && \
 	$(NATIVE_CC) $(call native_pass_flags,$2,$3) -c -o $@ $(@:.o=.ll)
@@ -304,9 +331,12 @@ $(NATIVE)/obj/gen/%.o: build/gen/%.c $(NATIVE_PASSES)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(call native_pass,$(addprefix -I,$(NATIVE_GEN_INC)),r32,$(GAME))
 # The runner and the shim are the host's C, against the host's headers
-NATIVE_SYSTEM := $(if $(NATIVE_WINDOWS),--sysroot=$(LLVM_MINGW))$(if $(NATIVE_ARM64),--sysroot=$(NATIVE_SYSROOT))
-NATIVE_HOST_CFLAGS := $(NATIVE_ARCH) $(NATIVE_SYSTEM) -std=gnu17 -O1 -g -fms-extensions -fno-strict-aliasing -ffp-contract=off -frounding-math \
-	-DNATIVE_DOMAIN=$(NATIVE_DOMAIN)ULL -Iengine/native -Iengine/sa1 -I$(ENGINE_INCLUDE) $(PLAY_MATH_INCLUDE)
+# A 32-bit C library lists no directory whose entries' numbers take 64 bits,
+# as ext4's do, unless its calls are the 64-bit ones
+NATIVE_SYSTEM := $(if $(NATIVE_WINDOWS),--sysroot=$(LLVM_MINGW))$(if $(NATIVE_ARM64),--sysroot=$(NATIVE_SYSROOT))$(if \
+	$(NATIVE_ARM32),--sysroot=$(ARM32_SYSROOT) -D__ptr32= -D__uptr= -D_FILE_OFFSET_BITS=64)
+NATIVE_HOST_CFLAGS := $(NATIVE_ARCH) $(NATIVE_SYSTEM) -std=gnu17 -O1 -g -fms-extensions -fno-strict-aliasing -ffp-contract=off $(NATIVE_ROUNDING) \
+	-DNATIVE_DOMAIN=$(NATIVE_DOMAIN)$(if $(NATIVE_ARM32),UL,ULL) -Iengine/native -Iengine/sa1 -I$(ENGINE_INCLUDE) $(PLAY_MATH_INCLUDE)
 # Each object's .d file names the headers its compile read, as an object of
 # the game's C does
 $(NATIVE)/obj/engine/native/%.o: engine/native/%.c engine/tools/refs.py $(NATIVE_NEEDS) $(NATIVE_HEADERS)
@@ -333,8 +363,8 @@ $(NATIVE)/obj/engine/sa1/movie.o: $(PL_MPEG_FETCHED)
 # decides state a later draw reads. On Windows it takes none of Microsoft's
 # old names, as mingw's string.h declares strupr, and ninja.h Ninja's own
 NATIVE_SA1_CFLAGS := $(NATIVE_ARCH) $(NATIVE_SYSTEM) $(if $(NATIVE_WINDOWS),-DNO_OLDNAMES) \
-	-DNATIVE_DOMAIN=$(NATIVE_DOMAIN)ULL -std=gnu17 -O2 -g -fms-extensions \
-	-fno-strict-aliasing -ffp-contract=off -frounding-math \
+	-DNATIVE_DOMAIN=$(NATIVE_DOMAIN)$(if $(NATIVE_ARM32),UL,ULL) -std=gnu17 -O2 -g -fms-extensions \
+	-fno-strict-aliasing -ffp-contract=off $(NATIVE_ROUNDING) \
 	-DNONMATCHING $(REGION_CPP) -include engine/native/prelude.h -idirafter sdk/include -Isdk -Isrc -Iengine/native -Iengine/sa1 \
 	-I$(ENGINE_INCLUDE) $(PLAY_MATH_INCLUDE) \
 	-I$(dir $(PL_MPEG))
@@ -343,7 +373,7 @@ NATIVE_SA1_CFLAGS := $(NATIVE_ARCH) $(NATIVE_SYSTEM) $(if $(NATIVE_WINDOWS),-DNO
 # marks of them and refs.py, and writes $@'s .d file, which names the
 # headers it read, the game's and the SDK's among them
 native_ninja = $(NATIVE_CC) $(NATIVE_SA1_CFLAGS) -E -MD -MP -MT $@ -MF $(@:.o=.d) -o $(@:.o=.i) $< && \
-	python3 engine/tools/marks.py ninja $(@:.o=.i) && \
+	$(if $(NATIVE_ARM32),,python3 engine/tools/marks.py ninja $(@:.o=.i) &&) \
 	$(NATIVE_CC) $(NATIVE_SA1_CFLAGS) $1 -Wno-unused-command-line-argument -S -emit-llvm -Xclang -disable-llvm-passes \
 		-o $(@:.o=.ll) $(@:.o=.i) && \
 	python3 engine/tools/refs.py $(@:.o=.ll) --base $(NATIVE_DOMAIN) --host $(NATIVE_LOWER) && \
@@ -453,7 +483,7 @@ $(NATIVE)/programs.c: engine/tools/programs.py config/imports.txt $(CONFIG)/1st_
 # PE gives no section's bounds by name: there a program's section sorts
 # between programs.c's two marks of it, by the name after its $
 native_section = $(if $(NATIVE_WINDOWS),'.$1$$sa1_$2$$m',sa1_$1_$2)
-NATIVE_OBJCOPY := $(if $(NATIVE_WINDOWS),python3 engine/tools/coff.py,$(if $(NATIVE_ARM64),$(ARM64_BINUTILS))objcopy)
+NATIVE_OBJCOPY := $(if $(NATIVE_WINDOWS),python3 engine/tools/coff.py,$(NATIVE_PREFIX)objcopy)
 $(NATIVE_PROGRAMS:%=$(NATIVE)/program-%.o): $(NATIVE)/program-%.o: $(NATIVE)/program-%.r $(NATIVE)/programs.c \
 		$(NATIVE_COFF)
 	$(Q)$(NATIVE_OBJCOPY) --redefine-syms=$(NATIVE)/rename-$*.txt --keep-global-symbols=$(NATIVE)/keep-$*.txt \
@@ -486,7 +516,7 @@ $(NATIVE)/stubs.c: $(NATIVE_LINK_OBJ) engine/tools/stubs.py engine/native/stubs.
 		$(foreach i,advertise b_robo b_e101_r loader,$(CONFIG)/$i/splits.txt) $(NATIVE_LINKED) $(NATIVE_EXPLORED)
 	@$(call status,stubs,$@)
 	$(Q)NM=$(NATIVE_NM) python3 engine/tools/stubs.py $@ $(NATIVE_LINK_OBJ) --aliases $(NATIVE)/aliases.txt \
-		--base $(NATIVE_DOMAIN) $(if $(NATIVE_WINDOWS)$(NATIVE_ARM64),--libraries $(NATIVE_LIBRARIES)) $(NATIVE_EXPLORING)
+		--base $(NATIVE_DOMAIN) $(if $(NATIVE_WINDOWS)$(NATIVE_ARM),--libraries $(NATIVE_LIBRARIES)) $(NATIVE_EXPLORING)
 # Windows' C library: the UCRT's, mingw's, its POSIX clocks' and compiler-rt's
 NATIVE_LIBRARIES = $(addprefix $(LLVM_MINGW)/x86_64-w64-mingw32/lib/,libucrt.a libmingwex.a libmingw32.a \
 	libwinpthread.a libkernel32.a) $(wildcard $(LLVM_MINGW)/lib/clang/*/lib/windows/libclang_rt.builtins-x86_64.a)
@@ -495,6 +525,10 @@ ifneq ($(NATIVE_ARM64),)
 # the instruction cache
 NATIVE_LIBRARIES = $(addprefix $(NATIVE_SYSROOT)/usr/lib/aarch64-linux-gnu/,libc.so.6 libm.so.6) \
 	$(firstword $(wildcard $(NATIVE_SYSROOT)/usr/lib/gcc/aarch64-linux-gnu/*/libgcc.a))
+endif
+ifneq ($(NATIVE_ARM32),)
+NATIVE_LIBRARIES = $(addprefix $(ARM32_SYSROOT)/lib/,libc.so.6 libm.so.6) \
+	$(firstword $(wildcard $(ARM32_TOOLCHAIN)/lib/gcc/arm-none-linux-gnueabihf/*/libgcc.a))
 endif
 # The calls the pads and the adapter hang on
 NATIVE_WRAPS := pad_scan frame_wait njDrawTriangle3D njDrawPolygon2D njDrawLine3D njDrawTexture njDrawPolygon kmRender
@@ -540,10 +574,17 @@ $(NATIVE)/obj/engine/sa1/play.o: engine/sa1/play.c $(NATIVE_NEEDS) $(NATIVE_HEAD
 # with the raster over OpenGL ES 3 and the window over SDL2 (engine/gles/)
 NATIVE_ARM64_OBJ := $(if $(NATIVE_ARM64),$(patsubst %,$(NATIVE)/pc/%.o,$(filter-out raster window input window_none,$(PC_SOURCES)) \
 	input) $(NATIVE)/gles/raster.o $(NATIVE)/gles/window.o $(NATIVE)/sa1/client.o $(NATIVE)/sa1/basic.o $(NATIVE)/runtime/engine.o)
-NATIVE_PLAY_OBJ := $(NATIVE)/stubs.o $(NATIVE)/obj/engine/sa1/play.o $(if $(NATIVE_ARM64),$(NATIVE_ARM64_OBJ),$(SA1_CLIENT_OBJ) \
+# For the MiSTer they have no window yet, and a raster that draws nothing, so
+# a run times the game, its records and its scenes
+NATIVE_ARM32_OBJ := $(if $(NATIVE_ARM32),$(patsubst %,$(NATIVE)/pc/%.o,$(filter-out raster window input window_none,$(PC_SOURCES)) \
+	window_none) $(NATIVE)/mister/raster_none.o $(NATIVE)/sa1/client.o $(NATIVE)/sa1/basic.o $(NATIVE)/runtime/engine.o)
+NATIVE_PLAY_OBJ := $(NATIVE)/stubs.o $(NATIVE)/obj/engine/sa1/play.o $(if $(NATIVE_ARM),$(NATIVE_ARM64_OBJ)$(NATIVE_ARM32_OBJ),$(SA1_CLIENT_OBJ) \
 	$(PC_OBJ))
 # SDL2's own libraries are the handheld's, so the link leaves their names be
-NATIVE_PLAY_LIBS := $(if $(NATIVE_ARM64),-lSDL2 -lEGL -lGLESv2 -ldl -lpthread -Wl$(comma)--allow-shlib-undefined,$(PC_LIBS))
+NATIVE_PLAY_LIBS := $(if $(NATIVE_ARM64),-lSDL2 -lEGL -lGLESv2 -ldl -lpthread -Wl$(comma)--allow-shlib-undefined,$(if \
+	$(NATIVE_ARM32),-ldl -lpthread,$(PC_LIBS)))
+# The MiSTer's own libstdc++ may be older than the toolchain's
+NATIVE_STDCXX := $(if $(NATIVE_ARM32),-Wl$(comma)-Bstatic -lstdc++ -Wl$(comma)-Bdynamic,-lstdc++)
 # As it starts, play finds some of the game's statics by name in its own
 # symbol table (symbols.c), and ends there, naming what it lacks, where the
 # table or a name is gone. So the link keeps the table, and no rule strips
@@ -551,7 +592,7 @@ NATIVE_PLAY_LIBS := $(if $(NATIVE_ARM64),-lSDL2 -lEGL -lGLESv2 -ldl -lpthread -W
 # that end
 $(NATIVE)/play: $(NATIVE_LINK_OBJ) $(NATIVE_PLAY_OBJ) $(NATIVE_LINKED)
 	@$(call status,link,$@)
-	$(Q)$(NATIVE_CC) $(if $(NATIVE_ARM64),$(NATIVE_ARCH) $(NATIVE_SYSTEM)) $(NATIVE_LINK_FLAGS) -o $@ $(filter %.o,$^) $(NATIVE_PLAY_LIBS) -lstdc++ -lm $(NATIVE_CRT_END)
+	$(Q)$(NATIVE_CC) $(if $(NATIVE_ARM),$(NATIVE_ARCH) $(NATIVE_SYSTEM)) $(NATIVE_LINK_FLAGS) -o $@ $(filter %.o,$^) $(NATIVE_PLAY_LIBS) $(NATIVE_STDCXX) -lm $(NATIVE_CRT_END)
 # On Windows the backend, SA1's client and the runtime's core are
 # llvm-mingw's C++, each in a directory of objects of its own, headless as a
 # build without SDL3 is, and play.exe holds C++'s runtime itself
@@ -576,7 +617,14 @@ $(NATIVE)/gles/%.o: engine/gles/%.cpp engine/gles/gles.h $(REPLAY_DEPS) $(NATIVE
 	$(Q)$(NATIVE_CXX) $(ENGINE_CXXFLAGS) -O2 -I$(ENGINE_INCLUDE) -Iengine/gles -Iengine/pc $(ARM64_SDL2) -c -o $@ $<
 $(NATIVE)/gles/window.o $(NATIVE)/pc/input.o: engine/gles/SDL3/SDL.h
 endif
-ifneq ($(NATIVE_WINDOWS)$(NATIVE_ARM64),)
+ifneq ($(NATIVE_ARM32),)
+NATIVE_CXX := clang++ $(NATIVE_ARCH) $(NATIVE_SYSTEM)
+$(NATIVE)/mister/%.o: engine/mister/%.cpp $(REPLAY_DEPS) $(NATIVE_NEEDS)
+	@$(call status,c++,$<)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CXX) $(ENGINE_CXXFLAGS) -O2 -I$(ENGINE_INCLUDE) -Iengine/pc -c -o $@ $<
+endif
+ifneq ($(NATIVE_WINDOWS)$(NATIVE_ARM),)
 $(NATIVE)/pc/%.o: engine/pc/%.cpp $(REPLAY_DEPS) $(VULKAN) $(VULKAN_FETCHED) $(REPLAY_SHADERS) $(NATIVE_NEEDS)
 	@$(call status,c++,$<)
 	$(Q)mkdir -p $(@D)
@@ -635,7 +683,8 @@ $(NATIVE)/obj/engine/native/runner.o $(NATIVE)/obj/engine/sa1/play.o: $(NATIVE)/
 # then the libraries the host gives the game's link
 NATIVE_REQUEST := $(strip host $(NATIVE_HOST) opt $(NATIVE_OPT) \
 	domain $(NATIVE_DOMAIN) check $(NATIVE_CHECK) clang $(shell $(NATIVE_CC) --version 2> /dev/null) \
-	resource $(NATIVE_RESOURCE) $(if $(NATIVE_ARM64),cpu $(ARM64_CPU) sysroot $(NATIVE_SYSROOT)))
+	resource $(NATIVE_RESOURCE) $(if $(NATIVE_ARM64),cpu $(ARM64_CPU) sysroot $(NATIVE_SYSROOT)) \
+	$(if $(NATIVE_ARM32),cpu $(ARM32_CPU) toolchain $(ARM32_TOOLCHAIN)))
 $(call record,$(NATIVE)/request.txt,$(NATIVE_REQUEST))
 $(call record,$(NATIVE)/objects.txt,$(strip $(NATIVE_PROGRAM_OBJ) rest: $(NATIVE_REST_OBJ) play: $(NATIVE_PLAY_OBJ) \
 	$(NATIVE_PC_OBJ) libraries: $(PC_LIBS) $(NATIVE_SDL3)))

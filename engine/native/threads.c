@@ -52,7 +52,13 @@ void native_threads_place(void *at)
 }
 #else
 #define CONTEXTS 64
+#ifdef __arm__
+/* clear of 0x40000000, where QEMU's user mode puts a 32-bit program's
+ * libraries */
+#define STACKS (NATIVE_DOMAIN + 0x62000000UL)
+#else
 #define STACKS (NATIVE_DOMAIN + 0x42000000UL)
+#endif
 #define STACK_SIZE 0x40000UL
 #define GUARD_SIZE 0x10000UL
 #define SLOT_SIZE (GUARD_SIZE + STACK_SIZE)

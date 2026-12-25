@@ -190,6 +190,34 @@ static inline void native_fpu_game(uint32_t game)
 {
     native_fpcr_set(game);
 }
+#elif defined(__arm__)
+/* 32-bit ARM's FPSCR, whose word of zeros rounds to nearest and flushes
+ * nothing */
+static inline uint32_t native_fpscr(void)
+{
+    uint32_t word;
+
+    __asm__ volatile("vmrs %0, fpscr" : "=r"(word));
+    return word;
+}
+
+static inline void native_fpscr_set(uint32_t word)
+{
+    __asm__ volatile("vmsr fpscr, %0" : : "r"(word) : "memory");
+}
+
+static inline uint32_t native_fpu_host(void)
+{
+    uint32_t game = native_fpscr();
+
+    native_fpscr_set(0);
+    return game;
+}
+
+static inline void native_fpu_game(uint32_t game)
+{
+    native_fpscr_set(game);
+}
 #elif defined(SA_SMALL)
 /* the MIPS FPU's control word, the PSP's or the EE's. the EE ignores
  * the rounding bits, as it always rounds toward zero, and flushes a
@@ -218,9 +246,10 @@ static inline void native_fpu_game(uint32_t game)
 /* the PVR's registers, which the shim's kmiWriteRegister writes and the
  * adapter reads a picture's fog from. a host with the domain holds them at
  * their console address in it. the PSP has no memory there, and holds them
- * among its zeros for the console's registers (engine/psp/psp.h) */
+ * among its zeros for the console's registers (engine/psp/psp.h). 32-bit ARM
+ * Linux keeps the top gigabyte for its kernel, and does as the PSP does */
 #define NATIVE_PVR_SIZE 0x2000UL
-#ifdef SA_SMALL
+#if defined(SA_SMALL) || defined(__arm__)
 extern char console_registers[];
 #define NATIVE_PVR ((uintptr_t)console_registers + 0x8000UL)
 #else

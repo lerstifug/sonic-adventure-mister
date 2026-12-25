@@ -91,7 +91,7 @@ TABLE = Path(__file__).parents[1] / 'native/stubs.txt'
 FUNCTION, ZEROS, ADDRESS, ENGINE, UNSUPPORTED = KINDS = ('function', 'zeros', 'address', 'engine', 'unsupported')
 # the uses of a name that each kind stands for
 FITS = {FUNCTION: {FUNCTION}, ZEROS: {ZEROS}, ADDRESS: {ADDRESS}, ENGINE: {FUNCTION}, UNSUPPORTED: {FUNCTION, ZEROS}}
-HOSTS = ('linux', 'windows', 'psp', 'ps2')
+HOSTS = ('linux', 'windows', 'psp', 'ps2', 'arm32')
 EVERY = '*'
 # the PSP's alone, where a psp row would speak for the PS2 too
 PSP_ALONE = 'psp-alone'
@@ -250,7 +250,7 @@ def main(out, *args):
             run = subprocess.run([os.environ.get('READELF', 'readelf'), '-rW', obj], capture_output=True, text=True,
                                  check=True)
             called.update(m[1] for m in re.finditer(
-                r'R_(?:X86_64_PLT32|AARCH64_CALL26|AARCH64_JUMP26|386_PLT32|386_PC32|MIPS_26)\s+\S+\s+(\w+)', run.stdout))
+                r'R_(?:X86_64_PLT32|AARCH64_CALL26|AARCH64_JUMP26|ARM_CALL|ARM_JUMP24|ARM_PLT32|386_PLT32|386_PC32|MIPS_26)\s+\S+\s+(\w+)', run.stdout))
     ends = {WORK[image][0]: Config(image).span()[1] for image in WORK}
     # a name the slice reads where COFF's library gives code is the game's
     # own, as SHC's _errno is a word and the UCRT's a function
@@ -269,7 +269,9 @@ def main(out, *args):
     use = {name: ADDRESS if name in ends or name in placed else FUNCTION if name in called else ZEROS
            for name in missing}
     # the slice's objects are COFF for Windows alone
-    target = mips if psp else HOSTS[coff]
+    # ELF's e_machine, 40 on 32-bit ARM
+    arm32 = not coff and Path(objects[0]).read_bytes()[18:20] == b'\x28\0'
+    target = mips if psp else 'arm32' if arm32 else HOSTS[coff]
     allowed = rows(TABLE, target)
     said = {FUNCTION: 'an object calls it', ZEROS: 'no object calls it and the tables place none of it',
             ADDRESS: 'the tables place it'}
@@ -287,6 +289,7 @@ def main(out, *args):
     arm64 = not coff and Path(objects[0]).read_bytes()[18:20] == b'\xb7\0'
     zero_float = ('__asm__ volatile("mtc1 $0, $f0" ::: "$f0")' if psp else
                   '__asm__ volatile("movi d0, #0" ::: "v0")' if arm64 else
+                  '__asm__ volatile("vmov s0, %0" : : "r"(0) : "s0")' if arm32 else
                   '__asm__ volatile("xorps %%xmm0, %%xmm0" ::: "xmm0")')
     lines = ['/* the native slice\'s stubs, as engine/tools/stubs.py writes them */',
              'void native_stub(const char *name);',
@@ -309,7 +312,7 @@ def main(out, *args):
         elif name in placed:
             at, room = placed[name]
             # COFF types and sizes no symbol
-            typed = '' if coff else f'.type {name}, @object\\n.size {name}, {room:#x}\\n'
+            typed = '' if coff else f'.type {name}, {"%" if arm32 else "@"}object\\n.size {name}, {room:#x}\\n'
             lines.append(f'__asm__(".globl {name}\\n{typed}.set {name}, {base + at:#x}");')
         elif use[name] == FUNCTION:
             lines.append(f'long {name}(void) {{ native_stub("{name}"); ZERO_FLOAT; return 0; }}')

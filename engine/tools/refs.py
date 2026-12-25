@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The native slice's pass over the game's LLVM IR.
 
-refs.py FILE.ll [--base N] [--check] [--host] [--arm64] lowers, in place, what
+refs.py FILE.ll [--base N] [--check] [--host] [--arm64 | --arm32] lowers, in place, what
 marks.py's __ptr32 leaves for the backend, before the optimizer runs. A marked
 pointer is a 32-bit reference: the front end types every read, write and
 address of one, so this pass sees each place a reference becomes a host
@@ -32,6 +32,19 @@ load and store goes by a host pointer, as past base 0. And a float becomes an
 unsigned number by way of a signed one of 64 bits, whose low bits it keeps. C
 leaves a negative float's conversion undefined. x86-64's code gives those bits,
 so the slice's play there rests on them, and ARM64's own instruction gives 0.
+
+--arm32 lowers what the Cortex-A9 computes otherwise than x86-64, on a host
+that marks no pointer. It has no fused multiply and add, and clang would give
+it a product rounded before the sum. A product of two floats is exact as a
+double. The slice rounds toward zero, and a sum cut to a double's bits and then
+to a float's is the sum cut once, so such a sum in doubles is the fused one's
+bits. A shift by a register takes its count's low byte there, where x86-64
+and the SH-4 take 5 bits or 6, so a count is cut to those. And a negative
+float as an unsigned number is 0 there, as on ARM64, so it goes by a signed
+one. clang writes each float operation there as a constrained intrinsic only
+when told to, and folds a constant's to the nearest without. The backend makes
+an integer a float by way of memory and a double under one, where its own
+instruction rounds as the mode says, so a value's goes by the plain one.
 
 The pass reads the IR a line at a time, and knows a reference by the forms
 below. LOWERED names the instructions it lowers one in, and KEPT those it
@@ -106,6 +119,20 @@ STATIC = re.compile(r'^(@[\w.]+) = internal (?:unnamed_addr )?global ', re.M)
 # constrained intrinsic
 UNSIGNED = re.compile(r'^(?P<head>\s*(?P<name>%[\w.]+) = )(?:tail )?call i(?P<bits>\d+) '
                       r'@llvm\.experimental\.constrained\.fptoui\.i(?P=bits)\.(?P<of>f32|f64)(?P<rest>\(.*)$')
+# what --arm32 lowers: a product and sum clang may fuse, a shift by a value's
+# count, a float as an unsigned number, and an integer value as a float. each
+# operation on a float comes plain or constrained, as clang was told
+CONSTRAINED = '@llvm.experimental.constrained.'
+ROUNDS = 'metadata !"round.dynamic", metadata !"fpexcept.ignore"'
+FUSED = re.compile(r'^\s*(?P<name>%[\w.]+) = (?:tail )?call float @llvm\.(?P<strict>experimental\.constrained\.)?'
+                   r'fmuladd\.f32\((?P<args>.*)\)(?P<rest>[^)]*)$')
+FUSED_WIDE = re.compile(r'@llvm\.(experimental\.constrained\.)?fmuladd\.f64\(')
+STRICT_UNSIGNED = re.compile(r'^\s*(?P<name>%[\w.]+) = (?:tail )?call i(?P<bits>8|16|32) @llvm\.experimental\.constrained\.'
+                             r'fptoui\.i(?P=bits)\.f(?:32|64)\((?P<of>float|double) (?P<value>%[\w.]+), .*$')
+STRICT_INTEGER = re.compile(r'^\s*(?P<name>%[\w.]+) = (?:tail )?call (?P<to>float|double) @llvm\.experimental\.constrained\.'
+                            r'(?P<sign>[su])itofp\.f(?:32|64)\.i(?P<bits>8|16|32)\(i(?P=bits) (?P<value>%[\w.]+), .*$')
+SHIFT = re.compile(r'^(?P<head>\s*%[\w.]+ = (?:shl|lshr|ashr) (?:nuw |nsw |exact )*i(?P<bits>32|64) .*, )(?P<count>%[\w.]+)(?P<rest>.*)$')
+PLAIN_UNSIGNED = re.compile(r'^\s*(?P<name>%[\w.]+) = fptoui (?P<of>float|double) (?P<value>%[\w.]+) to i(?P<bits>8|16|32)(?P<rest>.*)$')
 SIGNED = '@llvm.experimental.constrained.fptosi.i64.'
 # the list of the names a module keeps from the optimizer, as clang writes it
 # for a source that marks one used
@@ -158,9 +185,11 @@ def constant_pointer(line):
 
 
 class Pass:
-    def __init__(self, base=0, check=False, host=False, arm64=False):
+    def __init__(self, base=0, check=False, host=False, arm64=False, arm32=False):
         self.arm64 = arm64
+        self.arm32 = arm32
         self.signed = set()
+        self.sums = False
         self.base = base
         self.check = check
         self.host = host
@@ -288,7 +317,46 @@ class Pass:
         out.append(f'  {wide} = call i64 {SIGNED}{m["of"]}{m["rest"]}')
         return f'{m["head"]}trunc i64 {wide} to i{m["bits"]}'
 
+    def narrow_line(self, line, out):
+        """line as the Cortex-A9 gives x86-64's bits, or None where it does as
+        it stands"""
+        if m := FUSED.match(line):
+            wide = []
+            for operand in operands(m['args']):
+                value = operand.rsplit(' ', 1)[1]
+                wide.append(self.name())
+                out.append(f'  {wide[-1]} = fpext float {value} to double')
+                if len(wide) == 3:
+                    break
+            product, total = self.name(), self.name()
+            if m['strict']:
+                self.sums = True
+                out += [f'  {product} = fmul double {wide[0]}, {wide[1]}',
+                        f'  {total} = call double {CONSTRAINED}fadd.f64(double {product}, double {wide[2]}, {ROUNDS})']
+                return f'  {m["name"]} = call float {CONSTRAINED}fptrunc.f32.f64(double {total}, {ROUNDS})'
+            out += [f'  {product} = fmul double {wide[0]}, {wide[1]}', f'  {total} = fadd double {product}, {wide[2]}']
+            return f'  {m["name"]} = fptrunc double {total} to float'
+        if FUSED_WIDE.search(line):
+            return FUSED_WIDE.sub(lambda m: f'@llvm.{m[1] or ""}fma.f64(', line)
+        if m := STRICT_INTEGER.match(line):
+            return f'  {m["name"]} = {m["sign"]}itofp i{m["bits"]} {m["value"]} to {m["to"]}'
+        if m := SHIFT.match(line):
+            count = self.name()
+            out.append(f'  {count} = and i{m["bits"]} {m["count"]}, {int(m["bits"]) - 1}')
+            return f'{m["head"]}{count}{m["rest"]}'
+        if m := PLAIN_UNSIGNED.match(line) or STRICT_UNSIGNED.match(line):
+            below, signed, unsigned = self.name(), self.name(), self.name()
+            word = self.name() if m['bits'] != '32' else m['name']
+            out += [f'  {below} = fcmp olt {m["of"]} {m["value"]}, 0.0',
+                    f'  {signed} = fptosi {m["of"]} {m["value"]} to i32',
+                    f'  {unsigned} = fptoui {m["of"]} {m["value"]} to i32',
+                    f'  {word} = select i1 {below}, i32 {signed}, i32 {unsigned}']
+            return f'  {m["name"]} = trunc i32 {word} to i{m["bits"]}' if word != m['name'] else out.pop()
+        return None
+
     def line(self, line, out):
+        if self.arm32 and (lowered := self.narrow_line(line, out)) is not None:
+            return lowered
         if self.arm64 and (m := UNSIGNED.match(line)) and int(m['bits']) < 64:
             return self.unsigned(m, out)
         if CAST in line:
@@ -367,6 +435,11 @@ class Pass:
         neither declares nor defines it"""
         signed = [f'declare i64 {SIGNED}{of}({"float" if of == "f32" else "double"}, metadata)'
                   for of in sorted(self.signed) if f'declare i64 {SIGNED}{of}(' not in text]
+        if self.sums:
+            signed += [line for line in (
+                f'declare double {CONSTRAINED}fadd.f64(double, double, metadata, metadata)',
+                f'declare float {CONSTRAINED}fptrunc.f32.f64(double, metadata, metadata)')
+                if line[:line.index('(') + 1] not in text]
         return signed + [f'declare void {name}(ptr, {"i8" if "memset" in name else "ptr"}, '
                 f'i{name.rsplit(".i", 1)[1]}, i1 immarg)' for name in sorted(self.blocks)] + \
             (['declare i32 @native_narrow(ptr)'] if self.check and not NARROWS.search(text) else [])
@@ -407,7 +480,7 @@ def main():
     base = int(sys.argv[sys.argv.index('--base') + 1], 0) if '--base' in sys.argv else 0
     text = path.read_text(errors='surrogateescape')
     path.write_text(Pass(base, '--check' in sys.argv, '--host' in sys.argv,
-                         '--arm64' in sys.argv).run(text, path), errors='surrogateescape')
+                         '--arm64' in sys.argv, '--arm32' in sys.argv).run(text, path), errors='surrogateescape')
 
 
 if __name__ == '__main__':

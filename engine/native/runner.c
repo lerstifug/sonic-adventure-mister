@@ -58,14 +58,27 @@ static const unsigned long ram_mirrors[] = {0x0c000000, 0x8c000000, 0xac000000};
 #define SPELLED_OUT(x) SPELLED(x)
 __asm__(".globl syCacheICI_P2_\n.set syCacheICI_P2_, " SPELLED_OUT(P2_CALL));
 #endif
+#ifdef __arm__
+/* clear of 0x40000000, where QEMU's user mode puts a 32-bit program's
+ * libraries */
+#define GAME_STACK 0x60000000UL
+/* what the narrow copy of the game's C names for the registers and the store
+ * queues (prelude.h) */
+char console_registers[0x10000] __attribute__((aligned(64)));
+char console_queues[0x20000] __attribute__((aligned(0x10000)));
+#else
 #define GAME_STACK 0x40000000UL
+#endif
 #define GAME_STACK_SIZE 0x01000000UL
 /* the system bus, PVR, AICA and flash; video RAM; the TA's FIFO; the
- * operand cache as RAM; the store queues; the SH-4's on-chip registers */
+ * operand cache as RAM; the store queues; the SH-4's on-chip registers. the
+ * last two lie in 32-bit ARM Linux's kernel */
 static const unsigned long devices[][2] = {
     {0xa0000000, 0x01000000}, {0xa4000000, 0x02000000},
     {0x10000000, 0x02000000}, {0x7c000000, 0x00010000},
+#ifndef __arm__
     {0xe0000000, 0x04000000}, {0xff000000, 0x01000000},
+#endif
 };
 
 const char *native_disc;
@@ -123,10 +136,12 @@ static int ram_view(void *at)
                 MAP_SHARED | MAP_FIXED_NOREPLACE, ram, 0) == at;
 }
 
+#ifndef __arm__
 static int code(void *at, size_t size)
 {
     return mprotect(at, size, PROT_READ | PROT_EXEC) == 0;
 }
+#endif
 #endif
 
 static void unmapped(const char *what, void *at)
@@ -144,7 +159,9 @@ void native_map(void *at, size_t size, const char *what)
 
 static void map_domain(void)
 {
+#ifndef __arm__
     void *ret = (void *)(NATIVE_DOMAIN + P2_CALL);
+#endif
 
     for (size_t i = 0; i < sizeof ram_mirrors / sizeof ram_mirrors[0]; i++) {
         void *at = (void *)(NATIVE_DOMAIN + ram_mirrors[i]);
@@ -162,7 +179,9 @@ static void map_domain(void)
     native_map((void *)(NATIVE_DOMAIN + GAME_STACK), GAME_STACK_SIZE,
                "the game's stack");
     native_threads_reserve();
-    /* the host's return, which the P2 calls reach */
+#ifndef __arm__
+    /* the host's return, which the P2 calls reach. the narrow copy of the
+     * game's C makes none */
     native_map(ret, P2_CALL_SIZE, "the P2 calls");
 #ifdef __aarch64__
     *(uint32_t *)ret = 0xd65f03c0U;
@@ -173,6 +192,7 @@ static void map_domain(void)
     if (!code(ret, P2_CALL_SIZE)) {
         unmapped("the P2 calls", ret);
     }
+#endif
 }
 
 #ifdef __aarch64__
@@ -185,6 +205,15 @@ static void map_domain(void)
 static void set_fpu(void)
 {
     native_fpcr_set(native_fpcr() | FPCR_RMODE_ZERO | FPCR_FZ);
+}
+#elif defined(__arm__)
+/* FPSCR's RMode and FZ, at FPCR's bits and to the same end */
+#define FPSCR_RMODE_ZERO (3U << 22)
+#define FPSCR_FZ (1U << 24)
+
+static void set_fpu(void)
+{
+    native_fpscr_set(native_fpscr() | FPSCR_RMODE_ZERO | FPSCR_FZ);
 }
 #else
 /* MXCSR's RC rounds toward zero with both its bits set. FTZ flushes a

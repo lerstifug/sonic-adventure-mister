@@ -990,7 +990,8 @@ def write(path, program):
             '    float floats_[4] = {F.f[4], F.f[5], F.f[6], F.f[7]};',
             '    uintptr_t r_ = native_win64_call((void *)widened(target), ints_, floats_, &out_);',
             '    F.f[0] = out_;', '    R[0] = (uint32_t)r_;',
-            '#elif (defined(__x86_64__) && !defined(_WIN32)) || defined(__aarch64__) || defined(__PSP__) || defined(_EE)',
+            '#elif (defined(__x86_64__) && !defined(_WIN32)) || defined(__aarch64__) || defined(__arm__) || '
+            'defined(__PSP__) || defined(_EE)',
             '    uintptr_t r_ = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, float, float, float, float))'
             'widened(target))(widened(R[4]), widened(R[5]), widened(R[6]), widened(R[7]), F.f[4], F.f[5], F.f[6], '
             'F.f[7]);',
@@ -998,6 +999,8 @@ def write(path, program):
             '    __asm__ volatile("swc1 $f0, %0" : "=m"(F.f[0]));',
             '#elif defined(__aarch64__)',
             '    __asm__ volatile("str s0, %0" : "=m"(F.f[0]));',
+            '#elif defined(__arm__)',
+            '    __asm__ volatile("vstr s0, %0" : "=Uv"(F.f[0]));',
             '#else',
             '    __asm__ volatile("movss %%xmm0, %0" : "=m"(F.f[0]));',
             '#endif',

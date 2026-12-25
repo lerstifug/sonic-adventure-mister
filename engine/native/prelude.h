@@ -39,6 +39,14 @@ typedef enum bool Bool;
 
 #include "intrinsics.h"
 
+#ifdef __arm__
+/* zeros that take writes, in place of the console's registers and its store
+ * queues, as engine/psp/psp.h has them: 32-bit ARM Linux's kernel holds their
+ * addresses. marks.py's narrow pass spells both, and runner.c holds them */
+extern char console_registers[0x10000];
+extern char console_queues[0x20000];
+#endif
+
 /* the engine the game's calls name where make dc's name SA_DC_ENGINE. it is
  * play's, or null in a run without play */
 struct sa_engine;
