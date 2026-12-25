@@ -20,6 +20,10 @@
 
 #include <algorithm>
 
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
+
 #include "core.h"
 
 namespace pc {
@@ -267,6 +271,15 @@ struct Raster::Impl {
         uint64_t bytes = 0, states = 0, vertices = 0, began = 0;
         uint64_t slept = 0, waits = 0, behind = 0;
     } times;
+    uint32_t held_bytes() const
+    {
+        uint32_t left_over = 0;
+
+        for (const Room &h : holes) {
+            left_over += h.bytes;
+        }
+        return TEXTURES_BYTES - left_over;
+    }
     void report(uint64_t waited, uint64_t placed, uint64_t written,
                 uint32_t bytes, size_t states, size_t vertices);
 };
@@ -424,10 +437,51 @@ void Raster::Impl::place(const PictureUniform &p, const Vertex *v, uint32_t n)
     }
     Spot *s = spots.data();
 
-    for (uint32_t i = 0; i < n; i++) {
-        const float *a = v[i].at;
+    uint32_t i = 0;
 
-        __builtin_prefetch(a + 32);
+#ifdef __ARM_NEON
+    /* four corners at once. an estimate twice made better is a reciprocal to
+     * its last bit or two */
+    for (; i + 4 <= n; i += 4) {
+        const float *a = v[i].at;
+        constexpr size_t next_one = sizeof(Vertex) / sizeof(float);
+
+        __builtin_prefetch(a + 64);
+        __builtin_prefetch(a + 72);
+        __builtin_prefetch(a + 80);
+        __builtin_prefetch(a + 88);
+        /* x, y, z and a word past them */
+        const float32x4x2_t t0 =
+            vtrnq_f32(vld1q_f32(a), vld1q_f32(a + next_one));
+        const float32x4x2_t t1 =
+            vtrnq_f32(vld1q_f32(a + 2 * next_one), vld1q_f32(a + 3 * next_one));
+        const float32x4_t x =
+            vcombine_f32(vget_low_f32(t0.val[0]), vget_low_f32(t1.val[0]));
+        const float32x4_t y =
+            vcombine_f32(vget_low_f32(t0.val[1]), vget_low_f32(t1.val[1]));
+        const float32x4_t z =
+            vcombine_f32(vget_high_f32(t0.val[0]), vget_high_f32(t1.val[0]));
+        auto row = [&](const float *r) {
+            float32x4_t sum = vmlaq_n_f32(vdupq_n_f32(r[3]), x, r[0]);
+
+            sum = vmlaq_n_f32(sum, y, r[1]);
+            return vmlaq_n_f32(sum, z, r[2]);
+        };
+        float32x4x4_t out;
+        const float32x4_t depth = row(m + 8);
+        float32x4_t w = vrecpeq_f32(depth);
+
+        w = vmulq_f32(w, vrecpsq_f32(depth, w));
+        w = vmulq_f32(w, vrecpsq_f32(depth, w));
+        out.val[0] = vmulq_f32(row(m), w);
+        out.val[1] = vmulq_f32(row(m + 4), w);
+        out.val[2] = w;
+        out.val[3] = depth;
+        vst4q_f32(&s[i].x, out);
+    }
+#endif
+    for (; i < n; i++) {
+        const float *a = v[i].at;
         const float z = m[8] * a[0] + m[9] * a[1] + m[10] * a[2] + m[11];
         const float w = 1.0F / z;
 
@@ -779,7 +833,7 @@ void Raster::Impl::report(uint64_t waited, uint64_t placed, uint64_t written,
             "vr2: %u pictures, %.1f ms each: place %.2f, write %.2f, at most "
             "%.2f together, wait %.2f, the core's drawing %.2f ms; %.0f "
             "vertices, %.0f batches, %.0f KB; %u waits of %.2f ms, for %.1f "
-            "pictures\n",
+            "pictures; %.1f MB of textures\n",
             t.n, static_cast<double>(now - t.began) / n / 1e6,
             static_cast<double>(t.placed) / n / 1e6,
             static_cast<double>(t.written) / n / 1e6,
@@ -793,7 +847,8 @@ void Raster::Impl::report(uint64_t waited, uint64_t placed, uint64_t written,
             static_cast<double>(t.slept) / 1e6 /
                 static_cast<double>(std::max<uint64_t>(t.waits, 1)),
             static_cast<double>(t.behind) /
-                static_cast<double>(std::max<uint64_t>(t.waits, 1)));
+                static_cast<double>(std::max<uint64_t>(t.waits, 1)),
+            static_cast<double>(held_bytes()) / (1 << 20));
     const uint32_t every = t.every;
 
     t = {};

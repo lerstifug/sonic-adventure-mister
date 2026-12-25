@@ -538,7 +538,31 @@ void Scene::placed(const sa_draw &d, const MeshView &mesh,
         sets += meshset_bytes(head);
     }
     bool turned = env || shade.mode == SA_SHADE_LIGHTS;
-    for (uint32_t i = 0; i < points; i++) {
+    uint32_t shaded = 0;
+
+#ifdef SA_GL1
+    /* most draws read a palette alone, at two words a point */
+    const bool plain = shade.mode == SA_SHADE_PALETTE && !env;
+
+    if (plain && mesh.normals != nullptr && words != nullptr &&
+        offsets + (SA_PALETTE_ENTRIES - 1) * 2 < WORDS) {
+        const uint32_t *bases = words + size_t{pal} * SA_PALETTE_ENTRIES * 2;
+        const uint32_t *lights_up = words + offsets;
+        const float *n = mesh.normals;
+
+        for (; shaded < points; shaded++, n += 3) {
+            float scaled = (n[0] * light[0] + n[1] * light[1] +
+                            n[2] * light[2]) * 127.5F + 127.5F;
+            int entry = scaled > 0.0F
+                            ? (scaled < 255.0F ? static_cast<int>(scaled) : 255)
+                            : 0;
+
+            base_[shaded] = bases[entry * 2];
+            offset_[shaded] = lights_up[entry * 2];
+        }
+    }
+#endif
+    for (uint32_t i = shaded; i < points; i++) {
         lit_[i] = 0;
         if (mesh.normals == nullptr) {
             base_[i] = 0xffffffff;
@@ -700,6 +724,23 @@ void Scene::placed(const sa_draw &d, const MeshView &mesh,
         for (auto &l : last) {
             l.point = UINT32_MAX;
         }
+        /* a palette's colors, for the whole meshset kept and set by bits, as
+         * fill works them out for one corner */
+        const bool table = (mat.flags & SA_MAT_UNLIT) != 0 &&
+                           (mat.flags & SA_MAT_TEXTURE) != 0;
+        uint32_t keep = 0xffffffff, give = 0;
+
+        if (mat.flags & SA_MAT_CONSTANT) {
+            keep = 0;
+            give = alpha | (d.tint & 0xffffff);
+        } else if (blended) {
+            const bool full = (mat.flags & SA_MAT_UNLIT) != 0 || white;
+
+            keep = full ? 0 : 0xffffff;
+            give = alpha | (full ? 0xffffff : 0);
+        } else if (white) {
+            give = 0xffffff;
+        }
         for (uint32_t c = 0; c < whole; c++) {
             uint32_t i = corners[c], bits[2] = {0, 0}, at_last = 0;
 
@@ -716,7 +757,16 @@ void Scene::placed(const sa_draw &d, const MeshView &mesh,
                 last[at_last] = {i, bits[0], bits[1],
                                  static_cast<uint32_t>(list.size())};
                 list.emplace_back();
-                fill(list.back(), i, c);
+                Vertex &out = list.back();
+
+                if (plain && !table) {
+                    memcpy(out.at, &at_points[i * 3], sizeof out.at);
+                    memcpy(out.uv, bits, sizeof out.uv);
+                    out.base = rgba((base_[i] & keep) | give);
+                    out.offset = rgba(offset_[i]);
+                } else {
+                    fill(out, i, c);
+                }
             }
             to[c] = last[at_last].index;
         }

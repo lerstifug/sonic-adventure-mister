@@ -40,6 +40,8 @@ enum PadBit : uint32_t {
 /* MiSTer presses the d-pad too once a stick is this far */
 constexpr int STICK_PRESSES = 32;
 
+/* how long select and start stay down to end the game */
+constexpr uint64_t LEAVES_NS = 700000000;
 /* a look for another core each this many reads of the pads, a third of a
  * second */
 constexpr uint32_t PUMPS_A_LOOK = 20;
@@ -135,6 +137,7 @@ struct Window {
     SoundRender render = nullptr;
     void *user = nullptr;
     uint32_t pumps = 0;
+    uint64_t leaving = 0; /* since when select and start are down, or 0 */
 };
 
 namespace {
@@ -189,7 +192,8 @@ void pass(Pad &pad)
     axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, on & TRIGGER_R ? 32767 : -32768);
 }
 
-/* take the core's events. it gives true where a pad holds select and start */
+/* take the core's events. it gives true once a pad has held select and start
+ * for long enough */
 bool take(Window &window)
 {
     core::Event e{};
@@ -235,7 +239,14 @@ bool take(Window &window)
         leaves = leaves || (window.pads[i].buttons & (SELECT | START)) ==
                                (SELECT | START);
     }
-    return leaves;
+    if (!leaves) {
+        window.leaving = 0;
+        return false;
+    }
+    if (window.leaving == 0) {
+        window.leaving = ticks_ns();
+    }
+    return ticks_ns() - window.leaving >= LEAVES_NS;
 }
 
 /* render what the device's thread asks for, under the host's own rounding,

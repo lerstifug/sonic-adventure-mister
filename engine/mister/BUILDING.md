@@ -1,16 +1,16 @@
 # Building the 32-bit ARM port for the MiSTer
 
 The game for a MiSTer's ARM side, two Cortex-A9 at 800 MHz with 491 MB for
-Linux and glibc 2.31. It draws through
-[Pinedra](https://github.com/catallo/pinedra-gpu), a GPU core with a
-fixed-function OpenGL driver, at 640 by 480 and up to 30 pictures a second. The game
-starts from MiSTer's Scripts menu, plays and saves. **It slows down where a
-picture takes over 33 ms**: Emerald Coast plays at about 26 pictures a second,
-and the Mystic Ruins demo at about half speed.
+Linux and glibc 2.31. It draws at 640 by 480 and up to 30 pictures a second,
+on either of two [Pinedra](https://github.com/catallo/pinedra-gpu) cores, and
+each has its own program and its own entry in MiSTer's Scripts menu:
 
-It was played by a virtual keyboard over SSH: Chaos 0, a restart from the
-save, and the start of Emerald Coast. Nobody has tried a gamepad, listened to
-the sound or started it from the Scripts menu itself yet.
+| Program | Core | Speed |
+|---|---|---|
+| `play-vr2` | Pinedra SPEC VR2, which takes the Dreamcast chip's own commands | 30 a second in nearly all that was tried |
+| `play` | Pinedra's GPU, by its OpenGL driver | about 26 in Emerald Coast with sound, and half speed in the Mystic Ruins demo |
+
+Both read the same disc and settings and keep the same save.
 
 It is the PC game's native slice ([ENGINE.md](../../ENGINE.md#native-game))
 under `NATIVE_HOST=arm32`, cross-compiled on x86-64 Linux or WSL2, from the
@@ -42,7 +42,8 @@ tree's `orig/`, or `MISTER_DISC`. On Linux:
 NATIVE_HOST=arm32 make -j4 pc
 ```
 
-The game is `build/engine/native-arm32/play`. **Mind the memory**: one step on
+The games are `play` and `play-vr2` in `build/engine/native-arm32/`. **Mind the
+memory**: one step on
 a large generated source (`build/gen/*/content.c`) takes 1.2 GB. Four of those
 at once passed 3.4 GB, and a PC short of memory ends WSL, which leaves empty
 objects that make takes for finished ones. Two at a time stayed within it.
@@ -57,15 +58,19 @@ On the SD card:
   `disc/`, and from the SDK `standalone/launcher.sh`, `lib/libGL.so.1` and
   `lib/libSDL2-2.0.so.0` in `lib/`, and `core/Pinedra SDK.rbf` as
   `core/Sonic Adventure.rbf`.
+- For SPEC VR2 it also needs the stripped `play-vr2`, and in `vr2/` the core,
+  `Pinedra_SPEC_VR2_*.rbf`, from
+  [its releases](https://github.com/pinedra-collection/pinedra-gpu-spec-vr2/releases).
 
-"Sonic_Adventure" in the Scripts menu starts it. Its name has no space, as
+"Sonic_Adventure" in the Scripts menu starts `play`, and
+"Sonic_Adventure_VR2" starts `play-vr2`. Its name has no space, as
 MiSTer runs a script by its unquoted path. MiSTer loads cores but starts
 no programs, so the entry starts Pinedra's launcher, which waits for the core
 and stays until the MiSTer is switched off. Nothing changes at boot. Holding
 select and start for a moment quits to MiSTer's menu.
 
 `settings.txt` holds the size, the rate and the buttons. The memory card is
-`save/sonic-adventure/card.bin`, and `log.txt` is the last run's log.
+`save/sonic-adventure/card.bin`, and `log.txt`, or `log-vr2.txt`, is the last run's log.
 
 The first logo comes 13 seconds after the entry is picked, and 26 the first
 time: `run.sh` names a file by `SA_TEXTURE_INDEX`, `save/textures.txt`, where
@@ -133,6 +138,41 @@ than 48, as they do where the Vulkan raster sorts by triangle.
 
 `make ARM32_RASTER=none pc` builds with `raster_none.cpp`, which draws nothing.
 
+## Over Pinedra SPEC VR2
+
+[SPEC VR2](https://github.com/pinedra-collection/pinedra-gpu-spec-vr2) is a
+core that does a PowerVR2's work: it takes the tile accelerator's parameters,
+the chip's registers and its textures. `mister.mk` builds `play-vr2` from
+`play`'s objects but for these:
+
+- `core.cpp` reaches the core: its memory, its registers, and the ring where
+  it puts what MiSTer reads from the keyboard and the pads.
+- `vr2.cpp` is the raster. It places each corner on the screen, joins
+  triangles into strips and writes them as the chip's parameters. The core
+  sorts what blends for each pixel, fogs by the table and adds the offset
+  colors, so none of `raster.cpp`'s ways round OpenGL are needed. The core has
+  no fog by corners, which goes into their colors.
+- `window.cpp` gives SDL each pad as a virtual one, as Pinedra's SDL2 opens no
+  window on this core. Its sound works there.
+- `play.c` is built with `SA_HANDHELD`: a second thread, the drawer, builds
+  and sends the pictures on the ARM's core 1, a picture behind the game on
+  core 0. MiSTer's own program fills core 1, so the drawer goes ahead of it by
+  its nice level, and the sound ahead of both.
+
+The code was written from the core's documents. Its repository names no
+licence, so nothing of it is here.
+
+The core runs at 100 MHz. Its menu also has 133 MHz, an overclock that was not
+tried. Where the player has chosen no clock, the Scripts entry writes
+100 MHz to `/media/fat/config/Sonic Adventure VR2.CFG`.
+
+**16:9 is not done**: `Raster::wide` does nothing, and a wide picture shows as
+4:3. When MiSTer loads another core, the game ends without a word, since the
+memory is that core's then.
+
+`SA_VR2_TIMES=100` prints a line each 100 pictures: what placing and writing
+took, the core's own time, and the textures held, of 16 MB.
+
 ## Speed
 
 On the MiSTer at its menu, on 2026-12-24, a game frame's CPU time over vsyncs
@@ -185,17 +225,6 @@ keeps core 0 at 95%, and the driver and the sound take 65% of core 1.
 A picture of the opening, 320 by 448, takes 36 ms at the median, of 148 before
 the decoder was fed in pieces. The movie's file is read whole first, which
 takes 1.6 seconds for its 42 MB.
-
-### Pinedra SPEC VR2, looked at
-
-[SPEC VR2](https://github.com/pinedra-collection/pinedra-gpu-spec-vr2) is a
-Pinedra core that takes the PowerVR2's own commands in place of OpenGL. One
-picture of Emerald Coast, of 8,700 triangles, was turned into its commands on
-a PC. Its model drew it within 1.3 of 255 of this raster's on average, with
-0.01% of pixels off by more than 48. On the MiSTer, placing the picture's
-corners and writing its strips took 4.5 ms of one core, lights and colors
-aside, where the OpenGL raster takes about 9 and its driver 19 on the other.
-The core itself has not been run. Its repository names no licence.
 
 ## Where 32-bit ARM differs from x86-64
 
