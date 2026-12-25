@@ -1,4 +1,5 @@
-/* a build with no SDL3: headless alone */
+/* a build with no SDL: headless alone */
+#include "../gles/gles.h"
 #include "window.h"
 
 namespace pc {
@@ -58,6 +59,21 @@ bool window_sound_open(Window *, SoundRender, void *, std::string &why)
 }
 
 void window_sound_close(Window *)
+{
+}
+
+/* gles.h's, for a raster that takes its context from the window */
+bool window_context(Window *, bool, std::string &why)
+{
+    why = "this build has no SDL, so no window";
+    return false;
+}
+
+void window_context_end(Window *)
+{
+}
+
+void window_swap(Window *)
 {
 }
 

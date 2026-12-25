@@ -1,4 +1,5 @@
-/* window.h over SDL2, as handhelds bring it, with a context of OpenGL ES 3.
+/* window.h over SDL2, as handhelds bring it, with a context of OpenGL ES 3,
+ * or under SA_GL1 as Pinedra brings it for the MiSTer, with OpenGL 1.4's.
  * input.cpp's pads come through SDL3/SDL.h here. holding select and start
  * ends the game, as a handheld has no window to close */
 #include "window.h"
@@ -65,9 +66,11 @@ Window *window_open(const char *title, uint32_t width, uint32_t height,
         SDL_Quit();
         return nullptr;
     }
+#ifndef SA_GL1
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
     SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
@@ -124,7 +127,7 @@ bool window_context(Window *window, bool vsync, std::string &why)
 {
     window->context = SDL_GL_CreateContext(window->window);
     if (window->context == nullptr) {
-        why = std::string("no OpenGL ES 3: ") + SDL_GetError();
+        why = std::string("no OpenGL context: ") + SDL_GetError();
         return false;
     }
     SDL_GL_MakeCurrent(window->window, window->context);
@@ -235,11 +238,18 @@ void SDLCALL feed(void *user, Uint8 *out, int bytes)
 
     __asm__ volatile("mrs %0, fpcr" : "=r"(mode));
     __asm__ volatile("msr fpcr, xzr");
+#elif defined(__arm__)
+    uint32_t mode = 0;
+
+    __asm__ volatile("vmrs %0, fpscr" : "=r"(mode));
+    __asm__ volatile("vmsr fpscr, %0" : : "r"(0));
 #endif
     window->render(window->user, reinterpret_cast<int16_t *>(out),
                    static_cast<uint32_t>(bytes / FRAME_BYTES));
 #if defined(__aarch64__)
     __asm__ volatile("msr fpcr, %0" : : "r"(mode));
+#elif defined(__arm__)
+    __asm__ volatile("vmsr fpscr, %0" : : "r"(mode));
 #endif
 }
 

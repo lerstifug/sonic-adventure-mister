@@ -156,6 +156,11 @@ public:
      * middle. 0 for a raster that places none, whose batches all lie in
      * world space */
     float reach() const;
+#ifdef SA_GL1
+    /* whether submit takes sorted. Pinedra's driver orders blending triangles
+     * itself, and other drivers of OpenGL 1.4 draw them as they come */
+    bool sorts() const;
+#endif
     /* draw the batches over clear, an ARGB color, on frame, and show the
      * picture in any window. it waits first for frame's last picture to
      * retire. where sorted, a blending batch's fragments compose per pixel

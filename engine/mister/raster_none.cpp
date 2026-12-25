@@ -50,6 +50,13 @@ float Raster::reach() const
     return 0.0F;
 }
 
+#ifdef SA_GL1
+bool Raster::sorts() const
+{
+    return false;
+}
+#endif
+
 bool Raster::submit(uint32_t, const PictureUniform &, uint32_t,
                     const std::vector<Vertex> &, const std::vector<Batch> &,
                     bool, std::string &, const std::vector<float> *)

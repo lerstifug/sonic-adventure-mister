@@ -574,15 +574,22 @@ $(NATIVE)/obj/engine/sa1/play.o: engine/sa1/play.c $(NATIVE_NEEDS) $(NATIVE_HEAD
 # with the raster over OpenGL ES 3 and the window over SDL2 (engine/gles/)
 NATIVE_ARM64_OBJ := $(if $(NATIVE_ARM64),$(patsubst %,$(NATIVE)/pc/%.o,$(filter-out raster window input window_none,$(PC_SOURCES)) \
 	input) $(NATIVE)/gles/raster.o $(NATIVE)/gles/window.o $(NATIVE)/sa1/client.o $(NATIVE)/sa1/basic.o $(NATIVE)/runtime/engine.o)
-# For the MiSTer they have no window yet, and a raster that draws nothing, so
-# a run times the game, its records and its scenes
+# For the MiSTer the raster is OpenGL 1.4's, by the libGL.so.1 it finds as it
+# runs, Pinedra's there. PINEDRA_SDK, Pinedra's SDK unpacked, brings the SDL2
+# its window, sound and pads need, and without it the build is headless.
+# ARM32_RASTER=none puts in a raster that draws nothing, so a run times the
+# game, its records and its scenes
+ARM32_RASTER ?= gl1
+PINEDRA_SDK ?= $(HOME)/pinedra-sdk
+ARM32_SDL2 := $(if $(NATIVE_ARM32),$(wildcard $(PINEDRA_SDK)/lib/libSDL2-2.0.so.0))
 NATIVE_ARM32_OBJ := $(if $(NATIVE_ARM32),$(patsubst %,$(NATIVE)/pc/%.o,$(filter-out raster window input window_none,$(PC_SOURCES)) \
-	window_none) $(NATIVE)/mister/raster_none.o $(NATIVE)/sa1/client.o $(NATIVE)/sa1/basic.o $(NATIVE)/runtime/engine.o)
+	$(if $(ARM32_SDL2),input,window_none)) $(if $(ARM32_SDL2),$(NATIVE)/gles/window.o) $(if $(filter none,$(ARM32_RASTER)),$(NATIVE)/mister/raster_none.o,$(NATIVE)/mister/raster.o \
+	$(NATIVE)/mister/gl1.o) $(NATIVE)/sa1/client.o $(NATIVE)/sa1/basic.o $(NATIVE)/runtime/engine.o)
 NATIVE_PLAY_OBJ := $(NATIVE)/stubs.o $(NATIVE)/obj/engine/sa1/play.o $(if $(NATIVE_ARM),$(NATIVE_ARM64_OBJ)$(NATIVE_ARM32_OBJ),$(SA1_CLIENT_OBJ) \
 	$(PC_OBJ))
 # SDL2's own libraries are the handheld's, so the link leaves their names be
 NATIVE_PLAY_LIBS := $(if $(NATIVE_ARM64),-lSDL2 -lEGL -lGLESv2 -ldl -lpthread -Wl$(comma)--allow-shlib-undefined,$(if \
-	$(NATIVE_ARM32),-ldl -lpthread,$(PC_LIBS)))
+	$(NATIVE_ARM32),$(ARM32_SDL2) -ldl -lpthread -Wl$(comma)--allow-shlib-undefined,$(PC_LIBS)))
 # The MiSTer's own libstdc++ may be older than the toolchain's
 NATIVE_STDCXX := $(if $(NATIVE_ARM32),-Wl$(comma)-Bstatic -lstdc++ -Wl$(comma)-Bdynamic,-lstdc++)
 # As it starts, play finds some of the game's statics by name in its own
@@ -618,18 +625,23 @@ $(NATIVE)/gles/%.o: engine/gles/%.cpp engine/gles/gles.h $(REPLAY_DEPS) $(NATIVE
 $(NATIVE)/gles/window.o $(NATIVE)/pc/input.o: engine/gles/SDL3/SDL.h
 endif
 ifneq ($(NATIVE_ARM32),)
-NATIVE_CXX := clang++ $(NATIVE_ARCH) $(NATIVE_SYSTEM)
-$(NATIVE)/mister/%.o: engine/mister/%.cpp $(REPLAY_DEPS) $(NATIVE_NEEDS)
+NATIVE_CXX := clang++ $(NATIVE_ARCH) $(NATIVE_SYSTEM) -DSA_GL1
+$(NATIVE)/mister/%.o: engine/mister/%.cpp engine/mister/gl1.h engine/gles/gles.h $(REPLAY_DEPS) $(NATIVE_NEEDS)
 	@$(call status,c++,$<)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CXX) $(ENGINE_CXXFLAGS) -O2 -I$(ENGINE_INCLUDE) -Iengine/pc -c -o $@ $<
+$(NATIVE)/gles/window.o: engine/gles/window.cpp engine/gles/gles.h engine/gles/SDL3/SDL.h $(REPLAY_DEPS) $(NATIVE_NEEDS)
+	@$(call status,c++,$<)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CXX) $(ENGINE_CXXFLAGS) -O2 -I$(ENGINE_INCLUDE) -Iengine/gles -Iengine/pc -isystem $(PINEDRA_SDK)/include -c -o $@ $<
+$(NATIVE)/pc/input.o: engine/gles/SDL3/SDL.h
 endif
 ifneq ($(NATIVE_WINDOWS)$(NATIVE_ARM),)
 $(NATIVE)/pc/%.o: engine/pc/%.cpp $(REPLAY_DEPS) $(VULKAN) $(VULKAN_FETCHED) $(REPLAY_SHADERS) $(NATIVE_NEEDS)
 	@$(call status,c++,$<)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CXX) $(ENGINE_CXXFLAGS) -O2 -I$(ENGINE_INCLUDE) -Iengine/sa1 -Iengine/runtime -Itools/vulkan/include \
-		-Ibuild/engine/replay $(if $(NATIVE_ARM64),-Iengine/gles $(ARM64_SDL2)) \
+		-Ibuild/engine/replay $(if $(NATIVE_ARM64),-Iengine/gles $(ARM64_SDL2)) $(if $(ARM32_SDL2),-Iengine/gles -isystem $(PINEDRA_SDK)/include) \
 		$(if $(filter window input,$*),$(if $(SDL3_MINGW),-I$(SDL3_MINGW)/include)) -c -o $@ $<
 $(NATIVE)/sa1/%.o: engine/sa1/%.cpp $(REPLAY_DEPS) $(NATIVE_NEEDS)
 	@$(call status,c++,$<)

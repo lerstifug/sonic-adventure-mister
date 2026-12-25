@@ -80,11 +80,11 @@ int pc_png_write(const char *path, uint32_t width, uint32_t height,
 /* a run this far behind its clock starts it over rather than race to catch
  * up. so does a run this far ahead */
 #define BEHIND_NS 100000000ULL
-/* on a handheld, whose hitches are many, a run over a vsync behind starts its
- * clock over, as the Dreamcast's frames go on from the vsync they reach. to
- * race through what a hitch lost shows as a burst of speed. a movie still
- * catches up, to stay with its sound */
-#ifdef __aarch64__
+/* on a handheld or a MiSTer, whose hitches are many, a run over a vsync behind
+ * starts its clock over, as the Dreamcast's frames go on from the vsync they
+ * reach. to race through what a hitch lost shows as a burst of speed. a movie
+ * still catches up, to stay with its sound */
+#if defined(__aarch64__) || defined(__arm__)
 #define SLIP_NS VSYNC_NS
 #else
 #define SLIP_NS BEHIND_NS
