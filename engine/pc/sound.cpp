@@ -27,6 +27,14 @@ constexpr uint32_t QUEUE = SA_PC_SOUND_QUEUE;
 constexpr double RATE = SA_PC_SOUND_RATE;
 constexpr double LEVELS = 1024.0;
 constexpr double TL_DB = 0.375; /* a total level's step, in dB */
+/* how long the driver takes to start an effect, in frames. the ARM7 carries
+ * out one message at a time, and an effect's pan, bend, volume and note each
+ * go through all 48 voices. that comes to some 4,000 of its cycles at
+ * 2.8 MHz, about 1.5 ms: counted from the driver's code, not measured. so
+ * the 14 bricks of Windy Valley's wall, which all break in one update, are
+ * heard one after another. begun on one frame, they add up to 14 times the
+ * one sound */
+constexpr uint32_t NOTE_FRAMES = 66;
 /* the mix's scale: a voice or a stream at its loudest takes full scale, and
  * the sum clamps */
 constexpr float MASTER = 1.0F;
@@ -271,8 +279,8 @@ double damping(uint32_t q)
 /* a stream's volume, in tenths of a dB, as the library carries it to the
  * driver. sofdec's mw_rna.c makes it an attenuation of 0 to 255. mw_sdcs.c
  * makes that a port's volume of -127 to 127. the driver gives the stream's
- * channels a total level of twice the port's fall below 0. the factor of two
- * is inferred, not read */
+ * channels a total level of twice the port's fall below 0 (0x71b0 in the
+ * driver's code) */
 float stream_gain(int32_t vol)
 {
     int32_t att = vol >= 0 ? 0 : vol <= -999 ? 255 : (vol * 255 - 128) / -999;
@@ -419,8 +427,8 @@ bool Sound::create()
         s.data = static_cast<uint8_t *>(malloc(STREAM_BYTES));
         s.gain = 1;
     }
-    for (float &gain : port_gain_) {
-        gain = 1;
+    for (int &volume : port_volume_) {
+        volume = 0;
     }
     for (auto &port : channels_) {
         for (Channel &c : port) {
@@ -740,10 +748,7 @@ void Sound::drain()
                 break;
             case SA_AUDIO_SEQUENCE_VOLUME:
                 if (id < PORTS) {
-                    double share = (127 + (c.value < 0 ? c.value : 0)) / 127.0;
-
-                    port_gain_[id] =
-                        static_cast<float>(share < 0 ? 0 : share * share);
+                    port_volume_[id] = c.value;
                     for (Voice &v : voices_) {
                         if (v.on && v.port == id) {
                             gains(v);
@@ -868,7 +873,16 @@ void Sound::midi(uint32_t port, uint32_t message)
         if (d2 == 0) {
             note_off(port, channel, d1);
         } else {
+            uint64_t first = age_;
+
             note_on(port, channel, d1, d2);
+            /* it starts once the driver is done with the ones before it */
+            for (Voice &v : voices_) {
+                if (v.on && v.age > first) {
+                    v.wait = notes_wait_;
+                }
+            }
+            notes_wait_ += age_ > first ? NOTE_FRAMES : 0;
         }
         return;
     case 0xb0:
@@ -965,17 +979,19 @@ void Sound::gains(Voice &v) const
      * lower the direct output */
     tl = total_level(tl, added_level(v, c.volume));
     tl = total_level(tl, added_level(v, c.expression));
-    double gain = decibels(-TL_DB * tl) * port_gain_[v.port];
+    /* a sequence's port moves the total level a step for each of its volume
+     * (0x1c1c) */
+    tl -= port_volume_[v.port];
+    tl = tl < 0 ? 0 : tl > 255 ? 255 : tl;
+    double gain = decibels(-TL_DB * tl);
 
-    /* the driver pans a voice by its channel, in place of the split's pan.
-     * the far side falls linearly to nothing at 0 or 127, on the direct
-     * output alone. in mono every pan is heard centred, as on the AICA */
-    left = right = 1;
-    if (!mono_ && c.pan < 64) {
-        right *= c.pan / 64.0;
-    } else if (!mono_ && c.pan > 64) {
-        left *= (127 - c.pan) / 63.0;
-    }
+    /* the driver pans a voice by its channel, in place of the split's pan,
+     * on the direct output alone. a quarter of the pan from 16 is DIPAN's
+     * step, 3 dB each on the far side (0x1c8c). in mono every pan is heard
+     * centred, as on the AICA */
+    int pan = c.pan / 4 - 16;
+
+    pan_gains(mono_ ? 0 : pan >= 0 ? pan : 15 - pan, left, right);
     v.gain = static_cast<float>(gain);
     v.direct_left = static_cast<float>(send_gain(v.direct) * left);
     v.direct_right = static_cast<float>(send_gain(v.direct) * right);
@@ -1801,7 +1817,9 @@ void Sound::render(int16_t *out, uint32_t frames)
             }
         }
         for (Voice &v : voices_) {
-            if (v.on) {
+            if (v.on && v.wait > 0) {
+                v.wait--;
+            } else if (v.on) {
                 voice_frame(v, left, right);
             }
         }
@@ -1824,6 +1842,7 @@ void Sound::render(int16_t *out, uint32_t frames)
         out[2 * f + 1] = static_cast<int16_t>(
             clamp16(static_cast<int32_t>(right * MASTER * 32768.0F)));
     }
+    notes_wait_ -= notes_wait_ < frames ? notes_wait_ : frames;
 }
 
 #endif

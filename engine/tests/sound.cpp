@@ -623,6 +623,9 @@ int check(pc::Sound &sound)
      * 0.707 of the way between them */
     sa_audio_command lower = midi(0, 0x93, 54, 127);
 
+    for (int i = 0; i < 66; i++) {
+        sound.render(frame, 1); /* a note's wait for the one before */
+    }
     sound.submit(&lower, 1);
     sound.render(codes, 22);
     if (codes[0] != 238 || codes[2] < 640 || codes[2] > 642) {
@@ -806,6 +809,18 @@ int check(pc::Sound &sound)
     space.value = 0;
     sound.submit(&space, 1);
     sound.render(frame, 1);
+
+    /* notes sent together start one after another, as the driver takes
+     * them: the second 66 frames after the first */
+    sa_audio_command pair[] = {midi(0, 0x93, 60, 127), midi(0, 0x93, 60, 127)};
+
+    sound.submit(pair, 2);
+    frames = heard(sound, first);
+    if (frames != 466 || first != 0x4000) {
+        fprintf(stderr, "sound: a pair lasts %u frames, first %d\n", frames,
+                first);
+        return 59;
+    }
 
     /* the queue holds SA_PC_SOUND_QUEUE commands and refuses the next. a
      * render empties it */
@@ -1009,7 +1024,7 @@ int faults(pc::Sound &sound)
         sound.submit(bent, 2) != SA_OK) {
         return 51;
     }
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 66; i++) {
         sound.render(frame, 1);
         if (frame[0] != 0) {
             return 42;
@@ -1143,13 +1158,17 @@ int quietest(pc::Sound &sound)
 
     /* a bank with no table of levels adds 46 steps an octave below volume
      * 127. below volume 3 they pass 255, the most an addition takes. so
-     * volume 1 plays as volume 0, the least, does. 32 notes of program 0
-     * there each stay under one step of the output. their sum passes one */
-    std::vector<uint8_t> plain = programs();
+     * volume 1 plays as volume 0, the least, does. 32 looping notes of
+     * program 0 there each stay under one step of the output. their sum
+     * passes one, once the driver has taken them all. the loop is 2 frames
+     * long, so both volumes are heard at its first */
+    std::vector<uint8_t> plain = looping();
+    std::vector<int16_t> taken(2 * 32 * 66);
     sa_audio_command set[] = {midi(1, 0xb0, 32, 1), midi(1, 0xc0, 0, 0),
                               midi(1, 0xb0, 7, 1)};
     sa_audio_command note = midi(1, 0x90, 60, 127);
     sa_audio_command none = midi(1, 0xb0, 7, 0), full = midi(1, 0xb0, 7, 127);
+    sa_audio_command silent = midi(1, 0xb0, 123, 0);
     int16_t at_one[2], at_none[2], first = 0;
 
     put32(plain, 0x1c, 0);
@@ -1160,14 +1179,19 @@ int quietest(pc::Sound &sound)
     for (int i = 0; i < 32; i++) {
         sound.submit(&note, 1);
     }
+    sound.render(taken.data(), 32 * 66);
     sound.render(at_one, 1);
     sound.submit(&none, 1);
+    sound.render(taken.data(), 1);
     sound.render(at_none, 1);
     if (at_one[0] <= 1 || at_one[0] != at_none[0]) {
         fprintf(stderr, "sound: volume 1 gives %d, and 0 %d\n", at_one[0],
                 at_none[0]);
         return 58;
     }
+    /* all of the channel's notes off */
+    sound.submit(&silent, 1);
+    sound.render(taken.data(), 400);
     sound.submit(&full, 1);
     (void)heard(sound, first);
     return 0;

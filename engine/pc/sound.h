@@ -84,6 +84,7 @@ struct Voice {
     bool released;
     uint8_t port, channel, key, velocity;
     uint64_t age;
+    uint32_t wait; /* the frames until it starts */
     /* its split's sample: where it starts in sound memory, its format and
      * its loop, in samples */
     uint32_t start, format, loop_start, loop_end;
@@ -359,7 +360,8 @@ private:
     Place programs_[BANKS] = {};
     Place sequence_banks_[BANKS] = {};
     Sequence sequences_[PORTS] = {};
-    float port_gain_[PORTS] = {}; /* 1 from create() */
+    int port_volume_[PORTS] = {}; /* -127 to 127, a total level's step each */
+    uint32_t notes_wait_ = 0; /* frames until the driver takes a note */
     Voice voices_[VOICES] = {};
     Channel channels_[PORTS][CHANNELS] = {};
     Stream streams_[STREAMS] = {};

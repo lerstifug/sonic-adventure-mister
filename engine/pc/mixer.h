@@ -375,8 +375,13 @@ void Sound::render(int16_t *out, uint32_t frames)
             }
         }
         for (Voice &v : voices_) {
-            if (v.on) {
-                voice_block(v, mix, count);
+            if (v.on && v.wait >= count) {
+                v.wait -= count;
+            } else if (v.on) {
+                uint32_t wait = v.wait;
+
+                v.wait = 0;
+                voice_block(v, mix + 2 * wait, count - wait);
             }
         }
         for (Stream &s : streams_) {
@@ -389,6 +394,7 @@ void Sound::render(int16_t *out, uint32_t frames)
         }
         done += count;
     }
+    notes_wait_ -= notes_wait_ < frames ? notes_wait_ : frames;
 #ifdef _EE
     spu_send();
 #endif
