@@ -180,6 +180,23 @@ full emulation's.
 Emerald Coast with sound and the pad takes 38 ms a picture. The game's thread
 keeps core 0 at 95%, and the driver and the sound take 65% of core 1.
 
+### Movies
+
+A picture of the opening, 320 by 448, takes 36 ms at the median, of 148 before
+the decoder was fed in pieces. The movie's file is read whole first, which
+takes 1.6 seconds for its 42 MB.
+
+### Pinedra SPEC VR2, looked at
+
+[SPEC VR2](https://github.com/pinedra-collection/pinedra-gpu-spec-vr2) is a
+Pinedra core that takes the PowerVR2's own commands in place of OpenGL. One
+picture of Emerald Coast, of 8,700 triangles, was turned into its commands on
+a PC. Its model drew it within 1.3 of 255 of this raster's on average, with
+0.01% of pixels off by more than 48. On the MiSTer, placing the picture's
+corners and writing its strips took 4.5 ms of one core, lights and colors
+aside, where the OpenGL raster takes about 9 and its driver 19 on the other.
+The core itself has not been run. Its repository names no licence.
+
 ## Where 32-bit ARM differs from x86-64
 
 - **Addresses.** Pointers are the console's 4 bytes. Its memory is mapped
