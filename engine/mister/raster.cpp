@@ -1007,7 +1007,9 @@ uint32_t Raster::add_texture(const Image &image, std::string &why)
     }
     gl1::GenTextures(1, &made.name);
     gl1::BindTexture(gl1::TEXTURE_2D, made.name);
-    made.levels = w > 1 || h > 1;
+    /* smaller levels, but for a movie's picture, a new texture each time that
+     * never shows smaller. its sides are no powers of two */
+    made.levels = (w > 1 || h > 1) && (w & (w - 1)) == 0 && (h & (h - 1)) == 0;
     r.textures[at] = made;
     r.sampled(at, sample_of(SA_FILTER_BILINEAR, ADJUST_ONE));
     std::vector<uint8_t> level;
@@ -1017,7 +1019,7 @@ uint32_t Raster::add_texture(const Image &image, std::string &why)
         gl1::TexImage2D(gl1::TEXTURE_2D, i, static_cast<int>(gl1::RGBA),
                         static_cast<int>(w), static_cast<int>(h), 0, gl1::RGBA,
                         gl1::UNSIGNED_BYTE, from);
-        if (w == 1 && h == 1) {
+        if (!made.levels || (w == 1 && h == 1)) {
             break;
         }
         level = halved(from, w, h);

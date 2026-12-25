@@ -146,26 +146,24 @@ uint8_t clamp8(int v)
     return static_cast<uint8_t>(v < 0 ? 0 : v > 255 ? 255 : v);
 }
 
-/* the weights of YUV422's U and V in a texel's red, green and blue. each
- * is a multiple of 11/32, where BT.601 has 1.402, 0.344, 0.714 and 1.772 */
-constexpr double V_TO_RED = 11.0 / 8;
-constexpr double U_TO_GREEN = 11.0 / 32;
-constexpr double V_TO_GREEN = 11.0 / 16;
-constexpr double U_TO_BLUE = 55.0 / 32;
-
-/* two texels from YUV422's pair of words, U and Y0 then V and Y1 */
+/* two texels from YUV422's pair of words, U and Y0 then V and Y1. the weights
+ * of U and V in red, green and blue are multiples of 11/32, where BT.601 has
+ * 1.402, 0.344, 0.714 and 1.772. each product rounds toward zero */
 void put_yuv(Image &image, uint32_t x, uint32_t y, uint32_t w0, uint32_t w1)
 {
     int u = static_cast<int>(w0 & 0xff) - 128;
     int v = static_cast<int>(w1 & 0xff) - 128;
     int ys[2] = {static_cast<int>(w0 >> 8), static_cast<int>(w1 >> 8)};
+    int red = v * 11 / 8;
+    int green = u * 11 / 32 + v * 11 / 16;
+    int blue = u * 55 / 32;
 
     for (int i = 0; i < 2; i++) {
         uint8_t *p = &image.rgba[(y * image.width + x + i) * 4];
 
-        p[0] = clamp8(ys[i] + (int)(V_TO_RED * v));
-        p[1] = clamp8(ys[i] - (int)(U_TO_GREEN * u) - (int)(V_TO_GREEN * v));
-        p[2] = clamp8(ys[i] + (int)(U_TO_BLUE * u));
+        p[0] = clamp8(ys[i] + red);
+        p[1] = clamp8(ys[i] - green);
+        p[2] = clamp8(ys[i] + blue);
         p[3] = 255;
     }
 }

@@ -110,6 +110,8 @@ struct player {
     int width, height;
 #else
     plm_video_t *video;
+    plm_buffer_t *held; /* the video whole, as video_feed gives it out */
+    size_t fed; /* held's bytes given so far */
     uint8_t *adx;
 #endif
     int pictures, decoded;
@@ -330,6 +332,23 @@ static void movie_picture(struct player *p, int number)
     }
 }
 #else
+/* give the decoder the next FEED bytes of the video. it moves the bytes it
+ * holds down before each picture, which on a whole movie is up to 55 MB */
+#define FEED (64 << 10)
+static void video_feed(plm_buffer_t *into, void *user)
+{
+    struct player *p = user;
+    size_t left = p->held->length - p->fed;
+    size_t size = left < FEED ? left : FEED;
+
+    if (size) {
+        plm_buffer_write(into, p->held->bytes + p->fed, size);
+        p->fed += size;
+    } else {
+        plm_buffer_signal_end(into);
+    }
+}
+
 /* read name's file whole, and split it into the pictures and the ADX file.
  * p->adx is null where the sound's bytes hold no ADX file whole, since
  * ADXT_StartMem reads one to the length its header gives. it returns 0 where
@@ -340,7 +359,7 @@ static int movie_open(struct player *p, const char *name)
     uint8_t *bytes;
     long size;
     size_t adx_bytes = 0, adx_room = 1 << 20;
-    plm_buffer_t *in, *video;
+    plm_buffer_t *in, *video, *feed;
     plm_demux_t *demux;
     plm_packet_t *packet;
 
@@ -414,9 +433,17 @@ static int movie_open(struct player *p, const char *name)
         p->pictures += video->bytes[i] == 0 && video->bytes[i + 1] == 0 &&
                        video->bytes[i + 2] == 1 && video->bytes[i + 3] == 0;
     }
-    p->video = plm_video_create_with_buffer(video, 1);
+    p->held = video;
+    p->fed = 0;
+    feed = plm_buffer_create_for_appending(2 * FEED);
+    if (feed) {
+        plm_buffer_set_load_callback(feed, video_feed, p);
+        p->video = plm_video_create_with_buffer(feed, 1);
+    }
     if (!p->video) {
-        plm_buffer_destroy(video);
+        if (feed) {
+            plm_buffer_destroy(feed);
+        }
         free(p->adx);
         p->adx = NULL;
         return 0;
@@ -435,6 +462,9 @@ static void movie_close(struct player *p)
 {
     if (p->video) {
         plm_video_destroy(p->video);
+    }
+    if (p->held) {
+        plm_buffer_destroy(p->held);
     }
     free(p->adx);
     memset(p, 0, sizeof *p);
