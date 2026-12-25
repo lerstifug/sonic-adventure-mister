@@ -43,8 +43,7 @@ NATIVE_HOST=arm32 make -j4 pc
 ```
 
 The games are `play` and `play-vr2` in `build/engine/native-arm32/`. **Mind the
-memory**: one step on
-a large generated source (`build/gen/*/content.c`) takes 1.2 GB. Four of those
+memory**: one step on a large generated source (`build/gen/*/content.c`) takes 1.2 GB. Four of those
 at once passed 3.4 GB, and a PC short of memory ends WSL, which leaves empty
 objects that make takes for finished ones. Two at a time stayed within it.
 
@@ -70,7 +69,8 @@ and stays until the MiSTer is switched off. Nothing changes at boot. Holding
 select and start for a moment quits to MiSTer's menu.
 
 `settings.txt` holds the size, the rate and the buttons. The memory card is
-`save/sonic-adventure/card.bin`, and `log.txt`, or `log-vr2.txt`, is the last run's log.
+`save/sonic-adventure/card.bin`, and `log.txt`, or `log-vr2.txt`,
+is the last run's log.
 
 The first logo comes 13 seconds after the entry is picked, and 26 the first
 time: `run.sh` names a file by `SA_TEXTURE_INDEX`, `save/textures.txt`, where
@@ -172,8 +172,8 @@ memory is that core's then.
 
 With sound, Emerald Coast ran at 30 pictures a second and Sky Deck's third act
 at 28. Without it, 51 acts, bosses, towns and minigames each ran for about 20
-seconds, the player running and jumping, and nearly all held 30. Sky Chase
-runs at 60.
+seconds, and nearly all held 30. The player ran and jumped in 29 of them, and
+stood at the start in the rest. Sky Chase runs at 60.
 
 The game keeps its own 59.94 Hz clock, which nothing ties to the screen's
 refresh. In some runs a picture now and then stays up for three refreshes and
