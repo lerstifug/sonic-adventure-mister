@@ -149,7 +149,7 @@ tried. Where the player has chosen no clock, the Scripts entry writes
 memory is that core's then.
 
 With sound, Emerald Coast ran at 30 pictures a second and Sky Deck's third act
-at 28. Without it, 51 acts, bosses, towns and minigames each ran for about 20
+at 28, and at 30 in later builds of both discs. Without it, 51 acts, bosses, towns and minigames each ran for about 20
 seconds, and nearly all held 30. The player ran and jumped in 29 of them, and
 stood at the start in the rest. Sky Chase runs at 60.
 

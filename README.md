@@ -1,27 +1,62 @@
 <div align="center">
   <img src=".github/logo.svg" alt="Sonic Adventure" width="180">
-  <h1>sonic adventure</h1>
+  <h1>sonic adventure for MiSTer</h1>
   <p align="center">
-    A matching decompilation of <em>Sonic Adventure</em> for the Sega Dreamcast
+    <em>Sonic Adventure</em> running natively on the MiSTer FPGA, drawn by a PowerVR2 core
     <br />
-    <a href="#build">Build</a> · <a href="#controls">Controls</a> · <a href="GCC.md#gameplay-fixes">Gameplay fixes</a> · <a href="#guides">Guides</a>
+    <a href="#on-the-mister">On the MiSTer</a> · <a href="#install">Install</a> · <a href="engine/mister/BUILDING.md">Build guide</a> · <a href="#credits">Credits</a>
   </p>
   <p align="center">
-    <a href="https://github.com/reshaped/sonic-adventure/releases"><img src="https://img.shields.io/github/v/release/reshaped/sonic-adventure?include_prereleases&amp;color=brightgreen" alt="Release"></a>
-    <a href="TOOLCHAIN.md#accounting"><img src="https://img.shields.io/badge/matching-100%25-brightgreen" alt="100% Matching"></a>
-    <a href="https://github.com/reshaped/sonic-adventure/actions/workflows/check.yml"><img src="https://img.shields.io/github/actions/workflow/status/reshaped/sonic-adventure/check.yml?label=CI" alt="CI"></a>
+    <img src="https://img.shields.io/badge/platform-MiSTer%20FPGA-orange" alt="Platform: MiSTer FPGA">
+    <img src="https://img.shields.io/badge/picture-640x480%20at%2030%20fps-brightgreen" alt="640x480 at 30 fps">
+    <img src="https://img.shields.io/badge/disc-Japan%20%7C%20US-informational" alt="Discs: Japan | US">
     <a href="#license"><img src="https://img.shields.io/badge/tools%20%26%20engine-MIT-blue" alt="Tools &amp; engine: MIT"></a>
-    <a href="https://github.com/reshaped/sonic-adventure/stargazers"><img src="https://img.shields.io/github/stars/reshaped/sonic-adventure?style=flat" alt="Stars"></a>
-    <br />
-    <img src="https://img.shields.io/badge/C-89%20%7C%2017-informational" alt="C89 | C17">
-    <img src="https://img.shields.io/badge/C%2B%2B-17-informational" alt="C++17">
-    <img src="https://img.shields.io/badge/platforms-Dreamcast%20%7C%20Linux-orange" alt="Platforms: Dreamcast | Linux">
   </p>
 </div>
 
-*Sonic Adventure* is the first retail Dreamcast game with a complete matching decompilation. We rebuilt the Japanese, US and European releases byte for byte, right down to the Katana SDK code they use.
+This is a port of [reshaped/sonic-adventure](https://github.com/reshaped/sonic-adventure), the complete matching decompilation of the Dreamcast game, to the [MiSTer](https://github.com/MiSTer-devel). It isn't a Dreamcast core and emulates no SH-4: the game's own C code is compiled for the MiSTer's ARM processor, and the FPGA draws the picture through [Pinedra SPEC VR2](https://github.com/pinedra-collection/pinedra-gpu-spec-vr2), a core that takes the Dreamcast graphics chip's commands.
 
-At 30 fps, the original game normally updates Sonic twice per frame in Emerald Coast. [We draw both steps](ENGINE.md#60-fps). That’s up to **60 fps** in **16:9** on a Dreamcast.
+**No game files are included.** You need your own disc, and you build the game yourself.
+
+## On the MiSTer
+
+| | |
+|---|---|
+| Picture | 640x480 at up to 30 fps, 4:3 |
+| Discs | Japan 1.007 (HDR-0001) and US 1.005 (MK-51000) |
+| Sound | Music, voices and effects, without the Dreamcast's echo and reverb |
+| Movies | Yes |
+| Saves | A memory card file on the SD card |
+| Core clock | 100 MHz, with no overclock |
+
+Emerald Coast and Sky Deck, one of the heaviest stages, hold 30 fps. An earlier build ran 51 acts, bosses, towns and minigames for about 20 seconds each without a crash. Nobody has played it from start to finish yet.
+
+**Known limits**
+
+- 16:9 doesn't work: a wide picture shows as 4:3.
+- Now and then a frame stays up a little too long and the next one is short, because the game's clock isn't tied to the screen's.
+- A pad's stick does nothing until you press one of its buttons.
+- The European disc hasn't been tried.
+
+### Install
+
+1. Build the game from your disc on x86-64 Linux or WSL2. The [build guide](engine/mister/BUILDING.md) lists the toolchain and the Pinedra SDK it needs.
+
+   ```sh
+   engine/tools/misterwsl.sh             # Japanese disc, from orig/
+   REGION=us engine/tools/misterwsl.sh   # US disc, from disc_usa/
+   ```
+
+2. Copy the game, your disc's files, the SDK's launcher and SDL2, and the core to the SD card, [as the guide lays them out](engine/mister/BUILDING.md#installing-and-playing).
+3. Pick **Sonic_Adventure_VR2** in MiSTer's Scripts menu. It adds nothing to MiSTer's startup.
+
+Hold **Select + Start** for a moment to quit to MiSTer's menu.
+
+A build accepts only its own region's disc. The Japanese and US games keep separate progress, even on the same memory card file.
+
+---
+
+The rest of this page is about the decompilation and its other builds, and comes from the [original project](https://github.com/reshaped/sonic-adventure).
 
 ## Build
 
@@ -191,6 +226,7 @@ Most of the remaining assembly is handwritten, not compiled from C. Compiler ana
 | [Matching toolchain](TOOLCHAIN.md) | How to reproduce every byte, down to the padding |
 | [GCC build](GCC.md) | [Gameplay fixes](GCC.md#gameplay-fixes), regional differences and how the disc comes together |
 | [Engine](ENGINE.md) | Follow a frame from controller to screen |
+| [MiSTer port](engine/mister/BUILDING.md) | Its toolchain, the SD card, how it draws on Pinedra SPEC VR2, and measured speeds |
 | [PS2 port](engine/ps2/BUILDING.md) | Its toolchain, `make ps2`, and running it in PCSX2 or on a console |
 | [Source tags](TAGS.md) | Assembly, compiler workarounds and bugs in the original game |
 
@@ -214,7 +250,16 @@ The build uses [gdi](https://github.com/reshaped/gdi) for disc extraction, [prsk
 
 </details>
 
-## Acknowledgements
+## Credits
+
+The MiSTer port stands on these projects:
+
+- [reshaped/sonic-adventure](https://github.com/reshaped/sonic-adventure), the decompilation, its engine and its PC port. Everything here builds on it.
+- [Pinedra SPEC VR2](https://github.com/pinedra-collection/pinedra-gpu-spec-vr2), the PowerVR2 core, and Pinedra's SDK. Neither is included here.
+- [SaNch0sE/sonic-adventure](https://github.com/SaNch0sE/sonic-adventure), where the native build's support for later regions comes from.
+- [MiSTer FPGA](https://github.com/MiSTer-devel).
+
+The original project's acknowledgements:
 
 - [Falco Girgis](https://github.com/gyrovorbis/sh4zam), creator of SH4ZAM, wrote and upstreamed hand-tuned SH-4 assembly for the GCC build, tested and profiled on hardware. Falco supported this project every step of the way.
 - [wibo](https://github.com/decompals/wibo), by decompals, runs Hitachi's Windows toolchain on Linux. It makes the matching build possible.
@@ -227,4 +272,4 @@ The build uses [gdi](https://github.com/reshaped/gdi) for disc extraction, [prsk
 
 The Makefile, `dc.mk`, `config/*/compilers.mk`, `config/gcc.mk`, `config/dreamcast.mk` and the files committed to `.github/`, `engine/`, `tools/` and `tests/` are under the [MIT license](tools/LICENSE), except where a file carries its own notice. This MIT license doesn't cover the rest of the repository.
 
-This project isn't affiliated with or endorsed by SEGA.
+This project isn't affiliated with or endorsed by SEGA, MiSTer FPGA, Pinedra or the original decompilation project.
