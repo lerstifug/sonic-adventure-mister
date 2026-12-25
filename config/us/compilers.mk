@@ -44,8 +44,11 @@ MOVIE_SDK := $(shell find modules/movie/sdk -name '*.c')
 # names each C source in PATHS, or under a directory there, that holds
 # either, as tools/tags.py reads them: a directive, never a comment or a
 # literal that mentions one. It stops make when tags.py fails, since a
-# partial list would move a source off its route
-inline_asm = $(shell $(TOOL_ENV) python3 tools/tags.py --inline $1)$(if $(filter-out 0,$(.SHELLSTATUS)),$(error tools/tags.py --inline failed; make can't tell which sources hold inline assembly))
+# partial list would move a source off its route. The Makefile's python_cmd
+# names the interpreter, and a makefile that reads this file without the
+# Makefile, as tests/test_align.py's does, gets python3
+python_cmd ?= python3
+inline_asm = $(shell $(TOOL_ENV) $(python_cmd) tools/tags.py --inline $1)$(if $(filter-out 0,$(.SHELLSTATUS)),$(error tools/tags.py --inline failed; make can't tell which sources hold inline assembly))
 INLINE_C := $(call inline_asm,sdk src $(MOVIE_SDK))
 # GAME_ASMCODE_C builds game C with inline assembly on the game route through
 # assembly (GAME flags and headers). polygon.c uses R32 and R32_GAME.
@@ -79,13 +82,13 @@ R32_C := $(R32_KAMUI_C) $(R32_ASMCODE_C)
 # The game's C that no SHC compiles, each whole under #ifdef NONMATCHING:
 # no SHC route or splits.txt takes it. config/dreamcast.mk links each into
 # 1ST_READ.BIN, model.c in model.src's place
-# (PORTS.md#where-the-code-lives), and the native slice compiles each too
+# (GCC.md#where-the-code-lives), and the PC port compiles each too
 NONMATCHING_C := src/system/pace.c src/system/port.c src/system/present.c \
     src/event/skip.c src/draw/model.c
 
 # Compiler flags change object bytes; TOOLCHAIN.md#flags says how. SHC's
 # builds define DREAMCAST, one of the two switches a guard tests, and not
-# NONMATCHING (PORTS.md#switches), and REGION_DEFINES, the build's region
+# NONMATCHING (GCC.md#switches), and REGION_DEFINES, the build's region
 # and each region's macro (TOOLCHAIN.md#regions)
 SHCFLAGS := -cpu=sh4 -endian=little -define=DREAMCAST,$(REGION_DEFINES)
 # GAME is US 1.005's: Japan's, with -extra=a=1800 in place of -extra=a=800.
