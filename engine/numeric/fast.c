@@ -7,7 +7,9 @@
  * nothing here hangs on the FPU's mode. FIPR, FTRV, FMAC and the console's
  * FSRRA are integers, and FSCA is a table. FSQRT and the default build's FSRRA
  * take only a first guess from the FPU's sqrtf and divide. integers decide
- * the answer, so a mode, or an FPU with no double, moves no bit. the integers
+ * the answer, so a mode, or an FPU with no double, moves no bit. on 32-bit ARM
+ * the default build's FIPR and FTRV go by the FPU's doubles where its mode is
+ * the one they are defined under, and by the integers elsewhere. the integers
  * fit a 32-bit machine. a 24 by 24 bit product is the widest multiply, and
  * the console's array works in 32 bits */
 #include "play_math.h"
@@ -602,14 +604,72 @@ static inline uint32_t dot(const float *vector, const factor *factors, int n,
     return dot_in_order(vector, row, stride);
 }
 
+#if defined(__arm__) && defined(__ARM_FP) && (__ARM_FP & 8) != 0
+/* a Cortex-A9 takes the integers' way in some hundreds of cycles, and its
+ * doubles' in tens. under round toward zero they are dot_in_order itself: a
+ * product of two floats is exact, each sum is cut to 53 bits, and the float is
+ * cut from the last. IEEE's signs of zeros are its too. a denormal operand,
+ * which a flushing mode would lose, goes by the reference. so does an answer
+ * that is neither a normal nor a sum of exactly zero: an infinity's, a NaN's,
+ * or one too small for a float */
+#define DOT_BY_DOUBLES
+
+static inline int cuts_to_zero(void)
+{
+    uint32_t mode;
+
+    __asm__ volatile("vmrs %0, fpscr" : "=r"(mode));
+    return (mode & 0x00c00000U) == 0x00c00000U;
+}
+
+/* count words from at, with none a denormal */
+static inline int no_denormals(const float *at, int count)
+{
+    uint32_t seen = 0;
+    int i;
+
+    for (i = 0; i < count; i++) {
+        seen |= (word_at(&at[i]) << 1) - 1U < 0x00ffffffU;
+    }
+    return !seen;
+}
+
+/* the sum of row's products with v's words, the row's stride apart. it
+ * returns 0 where the reference is to answer */
+static inline int dot_by_doubles(const double v[4], const float *row,
+                                 int stride, uint32_t *answer)
+{
+    double sum = (double)row[0] * v[0];
+    float cut;
+
+    sum += (double)row[stride] * v[1];
+    sum += (double)row[2 * stride] * v[2];
+    sum += (double)row[3 * stride] * v[3];
+    cut = (float)sum;
+    *answer = bits_of(cut);
+    return is_normal(*answer) || sum == 0.0;
+}
+#endif
+
 float sa_fipr(const float a[4], const float b[4])
 {
     factor factors[4];
     unsigned int zeros;
     uint32_t special = 0;
-    int n = factors_of(b, factors, &zeros);
+    int n;
     uint32_t word;
 
+#ifdef DOT_BY_DOUBLES
+    if (cuts_to_zero() && no_denormals(a, 4) && no_denormals(b, 4)) {
+        const double by[4] = {b[0], b[1], b[2], b[3]};
+
+        if (dot_by_doubles(by, a, 1, &word)) {
+            return float_of(word);
+        }
+        return ref_fipr(a, b);
+    }
+#endif
+    n = factors_of(b, factors, &zeros);
     if (n < 0 || special_under_zeros(zeros, a, 1, 1) != 0) {
         return ref_fipr(a, b);
     }
@@ -622,10 +682,26 @@ void sa_ftrv(const float m[16], const float v[4], float out[4])
     factor factors[4];
     unsigned int zeros;
     uint32_t special = 0;
-    int n = factors_of(v, factors, &zeros);
+    int n;
     uint32_t ob[4];
     int i;
 
+#ifdef DOT_BY_DOUBLES
+    if (cuts_to_zero() && no_denormals(m, 16) && no_denormals(v, 4)) {
+        const double by[4] = {v[0], v[1], v[2], v[3]};
+
+        if (dot_by_doubles(by, m, 4, &ob[0]) &&
+            dot_by_doubles(by, m + 1, 4, &ob[1]) &&
+            dot_by_doubles(by, m + 2, 4, &ob[2]) &&
+            dot_by_doubles(by, m + 3, 4, &ob[3])) {
+            memcpy(out, ob, sizeof ob);
+            return;
+        }
+        ref_ftrv(m, v, out);
+        return;
+    }
+#endif
+    n = factors_of(v, factors, &zeros);
     if (n >= 0 && special_under_zeros(zeros, m, 4, 4) == 0) {
         for (i = 0; i < 4; i++) {
             ob[i] = dot(v, factors, n, m + i, 4, &special);

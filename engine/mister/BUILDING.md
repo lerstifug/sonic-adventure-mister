@@ -64,10 +64,15 @@ On the MiSTer at its menu, on 2026-12-24, a game frame's CPU time over vsyncs
 
 | | The game alone | With its draws recorded | With the engine, drawing nothing |
 |---|---|---|---|
-| Emerald Coast, act 1 | 9 ms | 15 ms | 30 ms |
-| Sky Deck, act 3 | 14 ms | 26 ms | 48 ms |
+| Emerald Coast, act 1 | 6 ms | not measured | 23 ms |
+| Sky Deck, act 3 | 10 ms | 20 ms | 39 ms |
 
-All of it runs on one core. The engine's part, 14 and 23 ms, could go on the
+The first build took 30 and 48 ms with the engine. FIPR and FTRV then went by
+the FPU's doubles (`engine/numeric/fast.c`), each draw compared only the
+palettes it reads, and the scene wrote an opaque mesh's corners in place and
+turned no normal that nothing read.
+
+All of it runs on one core. The engine's part, 11 and 19 ms, could go on the
 other beside the game's. MiSTer's own program is pinned to that core, 1, and
 fills it with a polling loop. Pinedra's notes measured that it yields to
 threads of a higher priority and then keeps about a tenth. Pinedra's driver

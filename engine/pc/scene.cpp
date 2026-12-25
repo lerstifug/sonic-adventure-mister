@@ -41,10 +41,11 @@ uint32_t rgba(uint32_t argb)
            (argb & 0xff000000);
 }
 
-/* append triangles of one state to list. they join the last batch where it
- * has the same state */
-void add(std::vector<Vertex> &list, std::vector<Batch> &batches,
-         const State &state, const Vertex *corners, uint32_t count)
+/* room at list's end for count corners under state, which join the last batch
+ * where it has the same state. the caller fills it before the list grows
+ * again */
+Vertex *grow(std::vector<Vertex> &list, std::vector<Batch> &batches,
+             const State &state, uint32_t count)
 {
     if (batches.empty() ||
         memcmp(&batches.back().state, &state, sizeof state) != 0 ||
@@ -54,8 +55,17 @@ void add(std::vector<Vertex> &list, std::vector<Batch> &batches,
         b.first = static_cast<uint32_t>(list.size());
         batches.push_back(b);
     }
-    list.insert(list.end(), corners, corners + count);
     batches.back().count += count;
+    list.resize(list.size() + count);
+    return list.data() + (list.size() - count);
+}
+
+/* append triangles of one state to list */
+void add(std::vector<Vertex> &list, std::vector<Batch> &batches,
+         const State &state, const Vertex *corners, uint32_t count)
+{
+    memcpy(static_cast<void *>(grow(list, batches, state, count)), corners,
+           count * sizeof *corners);
 }
 
 /* a 3 by 4 matrix by rows times one of floats, rounded to floats */
@@ -499,6 +509,17 @@ void Scene::placed(const sa_draw &d, const MeshView &mesh,
     if (place == 0) {
         to_world();
     }
+    /* only an env map and the draw's lights read a turned normal */
+    bool env = false;
+    const uint8_t *sets = mesh.sets;
+    for (uint32_t set = 0; set < mesh.meshsets && !env; set++) {
+        sa_meshset head;
+
+        memcpy(&head, sets, sizeof head);
+        env = (materials[head.material].flags & SA_MAT_ENV) != 0;
+        sets += meshset_bytes(head);
+    }
+    bool turned = env || shade.mode == SA_SHADE_LIGHTS;
     for (uint32_t i = 0; i < points; i++) {
         lit_[i] = 0;
         if (mesh.normals == nullptr) {
@@ -521,6 +542,9 @@ void Scene::placed(const sa_draw &d, const MeshView &mesh,
                        ? words[pal * SA_PALETTE_ENTRIES * 2 + entry * 2]
                        : 0;
         offset_[i] = words != nullptr && at < WORDS ? words[at] : 0;
+        if (!turned) {
+            continue;
+        }
         /* an env map's uv: the normal turned into view space */
         float wn[3];
         for (int j = 0; j < 3; j++) {
@@ -584,9 +608,16 @@ void Scene::placed(const sa_draw &d, const MeshView &mesh,
         }
         const float *at_points = state.place != 0 ? mesh.points : world_.data();
         uint32_t alpha = static_cast<uint32_t>(mat.alpha) << 24;
-        Vertex tri[3];
+        Vertex blend_tri[3];
+        /* an opaque meshset's triangles go in at once */
+        uint32_t whole = head.corners / 3 * 3;
+        Vertex *solid = !blended && whole != 0
+                            ? grow(vertices_, batches_, state, whole)
+                            : nullptr;
 
         for (uint32_t c = 0; c + 2 < head.corners; c += 3) {
+            Vertex *tri = blended ? blend_tri : solid + c;
+
             for (int k = 0; k < 3; k++) {
                 uint32_t i = corners[c + k];
                 Vertex &out = tri[k];
@@ -654,8 +685,6 @@ void Scene::placed(const sa_draw &d, const MeshView &mesh,
                                     3.0F,
                                 false};
                 blend_list_.push_back(t);
-            } else {
-                add(vertices_, batches_, state, tri, 3);
             }
             triangle_count_++;
         }

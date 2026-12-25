@@ -1072,6 +1072,28 @@ static void snap_palettes(void)
     }
 }
 
+/* same_words for the palettes each draw reads. they outgrow a processor's
+ * first cache, so a Cortex-A9 waits on its second for most lines unless asked
+ * ahead */
+static int same_palette(const uint32_t *a, const uint32_t *b, size_t count)
+{
+    size_t i = 0;
+
+#ifdef __GNUC__
+    for (; i + 8 <= count; i += 8) {
+        __builtin_prefetch(&a[i + 48]);
+        __builtin_prefetch(&b[i + 48]);
+        if (((a[i] ^ b[i]) | (a[i + 1] ^ b[i + 1]) | (a[i + 2] ^ b[i + 2]) |
+             (a[i + 3] ^ b[i + 3]) | (a[i + 4] ^ b[i + 4]) |
+             (a[i + 5] ^ b[i + 5]) | (a[i + 6] ^ b[i + 6]) |
+             (a[i + 7] ^ b[i + 7])) != 0) {
+            return 0;
+        }
+    }
+#endif
+    return same_words(a + i, b + i, count - i);
+}
+
 /* the palettes ahead of a palette draw of points points under palette. the
  * draw reads palette, and the offset colors of the palette after it where it
  * is specular. it reads the unlit offsets of its points. the Dreamcast's walk
@@ -1079,7 +1101,7 @@ static void snap_palettes(void)
  * picture. Sky Deck's sky sets the unlit offsets for its own draw alone. so
  * where either palette or those offsets changed since the last version given,
  * the palettes get a new version */
-static void palettes_drawn(uint32_t palette, int32_t points)
+static void palettes_drawn(uint32_t palette, int specular, int32_t points)
 {
     enum { PALETTE_WORDS = SA_CAP_PALETTE_ENTRIES * 2 };
     const size_t unlit = SA_CAP_PALETTES_COUNT * PALETTE_WORDS;
@@ -1088,10 +1110,11 @@ static void palettes_drawn(uint32_t palette, int32_t points)
                      : points > SA_CAP_UNLIT_OFFSETS ? SA_CAP_UNLIT_OFFSETS
                                                      : (size_t)points;
 
-    if (memcmp(&palettes_words[from], &sa1_live_colors[from],
-               2 * PALETTE_WORDS * sizeof palettes_words[0]) != 0 ||
-        memcmp(&palettes_words[unlit], &sa1_live_colors[unlit],
-               offsets * sizeof palettes_words[0]) != 0) {
+    if (!same_palette(&palettes_words[from],
+                      (const uint32_t *)&sa1_live_colors[from],
+                      (specular ? 2 : 1) * PALETTE_WORDS) ||
+        !same_palette(&palettes_words[unlit],
+                      (const uint32_t *)&sa1_live_colors[unlit], offsets)) {
         snap_palettes();
     }
 }
@@ -1603,6 +1626,18 @@ static uint32_t flags_as_drawn(const struct sa1_attrs *attrs, uint32_t own)
     return attrs->constant ? (own & attrs->and_bits) | attrs->or_bits : own;
 }
 
+/* whether a draw of model adds its highlights: its first material says, for
+ * all of them */
+static uint32_t specular_as_drawn(const struct sa1_attrs *attrs,
+                                  const NJS_MODEL *model)
+{
+    const NJS_MATERIAL *first =
+        &model->mats[model->meshsets->type_matId & MATERIAL_ID];
+    uint32_t flags = flags_as_drawn(attrs, first->attrflags);
+
+    return !(flags & NJD_FLAG_IGNORE_SPECULAR) && first->specular.color != 0;
+}
+
 /* a material as the draw takes it, by the drawer it goes through */
 static sa_cap_material material_as_drawn(const NJS_MATERIAL *own_material,
                                          uint8_t mode,
@@ -1802,11 +1837,7 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
         return 0;
     }
     reads->mesh = meshes.named;
-    const NJS_MATERIAL *first =
-        &model->mats[model->meshsets->type_matId & MATERIAL_ID];
-    uint32_t first_flags = flags_as_drawn(state->attrs, first->attrflags);
-    uint32_t specular =
-        !(first_flags & NJD_FLAG_IGNORE_SPECULAR) && first->specular.color != 0;
+    uint32_t specular = specular_as_drawn(state->attrs, model);
 
     for (uint32_t i = 0; i < count; i++) {
         ids[i] = material_of(
@@ -2009,7 +2040,10 @@ void sa1_record_model(const NJS_MODEL *model, uint8_t mode,
 
 #ifndef SA_SMALL
     if (mode == SA_SHADE_PALETTE) {
-        palettes_drawn(state.palette, model->nbPoint);
+        palettes_drawn(state.palette,
+                       !model->meshsets || !model->mats ||
+                           specular_as_drawn(state.attrs, model),
+                       model->nbPoint);
     }
 #endif
 #ifdef SA_SMALL

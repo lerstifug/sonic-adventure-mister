@@ -4,7 +4,8 @@
  * exponent and an odd one. seeded operands follow, of each kind in
  * operand's table, in each of the FPU's four rounding modes. on x86 each
  * mode runs again with results flushed to zero, as engine/native/runner.c
- * sets MXCSR. each runs a third time with operands flushed too. each pass
+ * sets MXCSR. each runs a third time with operands flushed too. 32-bit ARM's
+ * FPSCR flushes both at once, over the second runs and the third. each pass
  * ends with FIPR and FTRV given an infinity or a NaN against a zero. FSQRT and
  * the default build's FSRRA take a first guess from the FPU. no mode may
  * move their bits. given a count, the twelve seeded passes share that many
@@ -22,6 +23,9 @@
 
 /* MXCSR's flush bits: none, results (FTZ), and results and operands (DAZ) */
 static const unsigned int flushes[3] = {0, 0x8000U, 0x8040U};
+#elif defined(__arm__)
+/* FPSCR's FZ flushes results and operands both */
+static const unsigned int flushes[3] = {0, 0x01000000U, 0x01000000U};
 #endif
 
 float ref_fsqrt(float a);
@@ -354,6 +358,14 @@ int main(int argc, char **argv)
         fesetround(modes[i % 4]);
 #ifdef __SSE__
         _mm_setcsr((_mm_getcsr() & ~0x8040U) | flushes[i / 4]);
+#elif defined(__arm__)
+        {
+            unsigned int word;
+
+            __asm__ volatile("vmrs %0, fpscr" : "=r"(word));
+            __asm__ volatile("vmsr fpscr, %0" ::"r"((word & ~0x01000000U) |
+                                                    flushes[i / 4]));
+        }
 #endif
         products(count / PASSES);
         specials_under_zeros();
