@@ -57,6 +57,10 @@
 #include <string.h>
 #include <time.h>
 
+#if defined(__aarch64__) || defined(SA_HANDHELD)
+#include <pthread.h>
+#endif
+
 #include "native.h"
 #include "sa_capture.h"
 #include "sa_client.h"
@@ -89,7 +93,25 @@ int pc_png_write(const char *path, uint32_t width, uint32_t height,
 #else
 #define SLIP_NS BEHIND_NS
 #endif
+/* the MiSTer's program for SPEC VR2 is built as a handheld's: OpenGL's stays
+ * on the game's thread there, as Pinedra's driver has the other core */
+#if defined(__aarch64__) || defined(SA_HANDHELD)
+#define JUDGED 1
+#else
+#define JUDGED 0
+#endif
+/* the game's clock moves only at its vsyncs (shim.c), so its own test of a
+ * split frame's time always passes. on a handheld judge_frame tests the
+ * host's instead, and holds 60 fps at 30 where frames run over. a frame has
+ * two steps and a wait for a vsync after each, and one longer than LOAD_NS
+ * loads */
+#define FRAME_NS (2 * VSYNC_NS)
+#define LOAD_NS 400000000ULL
+#define HOLD_LEAST 60U /* frames, two seconds */
+#define HOLD_MOST 960U
 #define PICTURE_BYTES (SA_PC_WIDTH * SA_PC_HEIGHT * 4U)
+/* what the game's own part of a second picture takes on an RK3326 */
+#define SECOND_NS 6000000ULL
 /* the frames of sound one render takes, two samples each */
 #define RENDER_FRAMES 1024U
 /* the pictures whose times the run's report keeps, an hour's at 30 a second.
@@ -145,6 +167,40 @@ static uint8_t *shown; /* the picture a vsync shows, for --video */
 static uint8_t *showing[MOST_SHOWN];
 static uint32_t showing_count, showing_next;
 static uint64_t next_vsync;
+/* judge_frame's: where the last vsync's wait ended, the work since the last
+ * frame's and the vsyncs waited for in it, the last picture's cost, and the
+ * pictures given by the last frame. over rises at a frame that ran
+ * over and falls at others, and room does so for frames 60 fps would fit in.
+ * left is the frames a hold has yet to last, next what the next one lasts */
+static struct {
+    uint64_t ended, busy, give;
+    uint32_t waits, gave, pictures;
+    unsigned over, room, left, next, calm;
+    int held;
+    unsigned holds, frames, split; /* for the run's report */
+} sixty = {.next = HOLD_LEAST};
+/* what a picture's records may ask of the run */
+enum { DRAW_ON, DRAW_QUIT, DRAW_BROKEN };
+#if JUDGED
+/* the drawer: a thread that takes each picture's records, copied as the game
+ * ends it, and gives them to the client. the game's next step runs beside
+ * it. status, a DRAW_, is how it asks the game's thread to end the run */
+#define DRAWN_AHEAD 2U
+static struct {
+    pthread_t thread;
+    pthread_mutex_t lock;
+    pthread_cond_t came, went;
+    struct {
+        uint8_t *records;
+        size_t bytes, room;
+    } slot[DRAWN_AHEAD];
+    unsigned first, count, drawn;
+    int on, stop, status;
+} drawer = {.lock = PTHREAD_MUTEX_INITIALIZER,
+            .came = PTHREAD_COND_INITIALIZER,
+            .went = PTHREAD_COND_INITIALIZER};
+static void drawer_stop(void);
+#endif
 /* the game's mode, whose GAME_MODE_MOVIE (src/main.h) a movie plays in */
 extern int game_mode;
 #define GAME_MODE_MOVIE 8
@@ -421,6 +477,9 @@ void native_play_close(void)
     if (!engine) {
         return;
     }
+#if JUDGED
+    drawer_stop();
+#endif
     sa_pc_device(engine, device, sizeof device);
     fprintf(
         stderr,
@@ -437,6 +496,12 @@ void native_play_close(void)
             "its lists had no room for and %u its pixels held past %u\n",
             most_arena, SA_PC_ARENA, most_shades, most_triangles, most_lost,
             most_cut, SA_PC_PIXEL_FRAGMENTS);
+#if JUDGED
+    fprintf(stderr,
+            "sa1: %u of %u frames showed two pictures, and 60 fps was held "
+            "at 30 %u times. the drawer's thread gave %u pictures\n",
+            sixty.split, sixty.frames, sixty.holds, drawer.drawn);
+#endif
     if (options.rate != 0) {
         fprintf(stderr,
                 "sa1: %llu pictures shown were the game's own again for want "
@@ -556,7 +621,8 @@ static void close_broken(void)
     exit(2);
 }
 
-static void give_picture(const uint8_t *records, size_t bytes)
+/* give the client a picture's records, and return a DRAW_ */
+static int draw_picture(const uint8_t *records, size_t bytes)
 {
     uint32_t game = native_fpu_host();
     uint64_t began = now_ns(), end_ns = 0;
@@ -592,12 +658,17 @@ static void give_picture(const uint8_t *records, size_t bytes)
             end_ns += now_ns() - before;
         }
         if (result == SA_PC_QUIT) {
-            native_play_close();
-            exit(0);
+            native_fpu_game(game);
+            return DRAW_QUIT;
         }
         /* a picture the engine refused may be one the device can't draw */
         if (result < 0) {
-            close_broken();
+            char why[SA_PC_WHY];
+
+            if (sa_pc_broken(engine, why, sizeof why) == SA_OK) {
+                native_fpu_game(game);
+                return DRAW_BROKEN;
+            }
         }
         ended |= result == SA_PC_ENDED;
         at += head.size;
@@ -605,6 +676,9 @@ static void give_picture(const uint8_t *records, size_t bytes)
     if (ended) {
         pending = timed_count < MOST_TIMED ? &timed[timed_count++] : &past;
         pending->give_ns = now_ns() - began;
+#if JUDGED
+        __atomic_store_n(&sixty.give, pending->give_ns, __ATOMIC_RELAXED);
+#endif
         pending->end_ns = end_ns;
         pending->meshes = meshes;
         pending->mesh_bytes = mesh_bytes;
@@ -615,7 +689,184 @@ static void give_picture(const uint8_t *records, size_t bytes)
         keep_picture(picture, tick);
     }
     native_fpu_game(game);
+    return DRAW_ON;
 }
+
+/* end the run where a picture asked it */
+static void obey(int status)
+{
+    if (status == DRAW_QUIT) {
+        native_play_close();
+        exit(0);
+    }
+    if (status == DRAW_BROKEN) {
+        close_broken();
+    }
+}
+
+#if JUDGED
+static void *drawer_run(void *unused)
+{
+    (void)unused;
+    pthread_mutex_lock(&drawer.lock);
+    for (;;) {
+        while (drawer.count == 0 && !drawer.stop) {
+            pthread_cond_wait(&drawer.came, &drawer.lock);
+        }
+        if (drawer.count == 0) {
+            break;
+        }
+        unsigned at = drawer.first;
+
+        /* past a quit, what is left goes undrawn */
+        if (drawer.status == DRAW_ON) {
+            pthread_mutex_unlock(&drawer.lock);
+            int status =
+                draw_picture(drawer.slot[at].records, drawer.slot[at].bytes);
+
+            pthread_mutex_lock(&drawer.lock);
+            drawer.status = status;
+            drawer.drawn++;
+        }
+        drawer.first = (at + 1) % DRAWN_AHEAD;
+        drawer.count--;
+        pthread_cond_signal(&drawer.went);
+    }
+    pthread_mutex_unlock(&drawer.lock);
+    return NULL;
+}
+
+/* none where a video or a WAV takes the run in step, or the display's own
+ * rate draws more between. SA_DRAWER=0 in the environment keeps it off */
+static void drawer_start(void)
+{
+    const char *asked = getenv("SA_DRAWER");
+
+    if (video || audio || options.rate != 0 ||
+        (asked && !strcmp(asked, "0"))) {
+        return;
+    }
+    drawer.on = pthread_create(&drawer.thread, NULL, drawer_run, NULL) == 0;
+}
+
+/* what the drawer has yet to draw is drawn first */
+static void drawer_stop(void)
+{
+    if (!drawer.on) {
+        return;
+    }
+    pthread_mutex_lock(&drawer.lock);
+    drawer.stop = 1;
+    pthread_cond_signal(&drawer.came);
+    pthread_mutex_unlock(&drawer.lock);
+    pthread_join(drawer.thread, NULL);
+    drawer.on = 0;
+}
+
+/* copy a picture's records for the drawer, and return a DRAW_. the game waits
+ * where the drawer is DRAWN_AHEAD behind */
+static int drawer_take(const uint8_t *records, size_t bytes)
+{
+    pthread_mutex_lock(&drawer.lock);
+    while (drawer.count == DRAWN_AHEAD) {
+        pthread_cond_wait(&drawer.went, &drawer.lock);
+    }
+    int status = drawer.status;
+    unsigned at = (drawer.first + drawer.count) % DRAWN_AHEAD;
+
+    pthread_mutex_unlock(&drawer.lock);
+    if (status != DRAW_ON) {
+        return status;
+    }
+    /* the slot is this thread's until count takes it in */
+    if (drawer.slot[at].room < bytes) {
+        free(drawer.slot[at].records);
+        drawer.slot[at].room = bytes + bytes / 2;
+        drawer.slot[at].records =
+            native_memory(malloc(drawer.slot[at].room), "a picture's records");
+    }
+    memcpy(drawer.slot[at].records, records, bytes);
+    drawer.slot[at].bytes = bytes;
+    pthread_mutex_lock(&drawer.lock);
+    drawer.count++;
+    pthread_cond_signal(&drawer.came);
+    pthread_mutex_unlock(&drawer.lock);
+    return DRAW_ON;
+}
+#endif
+
+static void give_picture(const uint8_t *records, size_t bytes)
+{
+#if JUDGED
+    for (size_t at = 0; at + sizeof(sa_record_head) <= bytes;) {
+        sa_record_head head;
+
+        memcpy(&head, records + at, sizeof head);
+        sixty.gave += head.kind == SA_CAP_END;
+        at += head.size;
+    }
+    if (drawer.on) {
+        obey(drawer_take(records, bytes));
+        return;
+    }
+#endif
+    obey(draw_picture(records, bytes));
+}
+
+#if JUDGED
+/* a frame took busy ns of the host's time. three over their time close
+ * together hold 60 fps at 30. it comes back once a second of frames would
+ * have had room for a second picture. each hold soon after another lasts
+ * twice as long */
+static void judge_frame(uint64_t busy)
+{
+    uint32_t given = sixty.gave - sixty.pictures;
+    uint64_t give = __atomic_load_n(&sixty.give, __ATOMIC_RELAXED);
+    /* a second picture's time on this thread, and two pictures' on the
+     * drawer's */
+    uint64_t second = drawer.on ? SECOND_NS : give;
+    uint64_t both = drawer.on ? 2 * give : 0;
+
+    sixty.pictures = sixty.gave;
+    if (given == 0 || busy > LOAD_NS) {
+        return;
+    }
+    sixty.frames++;
+    sixty.split += given > 1;
+    if (!sixty.held) {
+        if (given < 2) {
+            return;
+        }
+        if (busy > FRAME_NS) {
+            sixty.over += 10;
+            sixty.calm = 0;
+        } else {
+            sixty.over -= sixty.over != 0;
+            if (++sixty.calm >= HOLD_MOST) {
+                sixty.next = HOLD_LEAST;
+            }
+        }
+        if (sixty.over >= 25) {
+            sixty.held = 1;
+            sixty.holds++;
+            sixty.left = sixty.next;
+            sixty.next = sixty.next * 2 < HOLD_MOST ? sixty.next * 2 : HOLD_MOST;
+            sixty.over = sixty.room = sixty.calm = 0;
+        }
+    } else {
+        sixty.left -= sixty.left != 0;
+        if (busy + second < FRAME_NS * 9 / 10 && both < FRAME_NS) {
+            sixty.room++;
+        } else {
+            sixty.room -= sixty.room < 10 ? sixty.room : 10;
+        }
+        if (sixty.left == 0 && sixty.room >= 30) {
+            sixty.held = 0;
+        }
+    }
+    sa_pc_rate_hold(engine, sixty.held);
+}
+#endif
 
 /* a vsync: the game's clock, and a video's frame */
 static void wait_vsync(void)
@@ -624,6 +875,17 @@ static void wait_vsync(void)
     uint64_t slip = game_mode == GAME_MODE_MOVIE ? BEHIND_NS : SLIP_NS;
 
     vsyncs++;
+#if JUDGED
+    /* the live pad's read takes the window's events. a run without one takes
+     * them here */
+    if (!native_pad_read && (options.flags & SA_PC_WINDOW)) {
+        uint32_t game = native_fpu_host();
+        sa_pad pad;
+
+        sa_input_sample(engine, 0, &pad);
+        native_fpu_game(game);
+    }
+#endif
     if (audio) {
         render_audio();
     }
@@ -637,6 +899,15 @@ static void wait_vsync(void)
     if (!paced) {
         return;
     }
+#if JUDGED
+    if (sixty.ended != 0) {
+        sixty.busy += now - sixty.ended;
+        if (++sixty.waits == 2) {
+            judge_frame(sixty.busy);
+            sixty.busy = sixty.waits = 0;
+        }
+    }
+#endif
     next_vsync += VSYNC_NS;
     if (now > next_vsync) {
         late_vsyncs++;
@@ -645,7 +916,12 @@ static void wait_vsync(void)
         sa1_figures.lost = lost_vsyncs;
     }
     if (now + BEHIND_NS < next_vsync || now > next_vsync + slip) {
-        next_vsync = now;
+        /* a handheld that runs over keeps a vsync behind, so its next wait
+         * is none until it has caught that one up */
+        next_vsync = JUDGED && slip < BEHIND_NS && now > next_vsync
+                         ? now - slip
+                         : now;
+        sixty.ended = now;
         return;
     }
     now = now_ns();
@@ -661,7 +937,8 @@ static void wait_vsync(void)
 
         nanosleep(&wait, NULL);
     }
-    sa1_figures.waited_ns += now_ns() - now;
+    sixty.ended = now_ns();
+    sa1_figures.waited_ns += sixty.ended - now;
 }
 
 /* one sample of port's pad, as the game's own read begins: 0 where no pad
@@ -805,6 +1082,9 @@ void native_play_open(const char *disc, int recorded)
     next_vsync = now_ns();
     native_picture_sink = give_picture;
     native_pace = wait_vsync;
+#if JUDGED
+    drawer_start();
+#endif
     /* a window reads the live pad and shakes its pack. a headless run, or one
      * whose pad keys or a hook give, has neither */
     if (!recorded_pads && (options.flags & SA_PC_WINDOW)) {

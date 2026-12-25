@@ -752,6 +752,13 @@ native: $(NATIVE)/census.txt $(NATIVE)/run.txt $(NATIVE)/stripped.txt $(NATIVE)/
 # place them, and nothing compiles a stub, runs SHC, reads make dc's link or
 # runs SH_ELF's tools
 pc: $(NATIVE)/play$(NATIVE_EXE)
+# The MiSTer's program for Pinedra SPEC VR2, whose window needs Pinedra's SDL2
+ifneq ($(NATIVE_ARM32),)
+include engine/mk/mister.mk
+ifneq ($(ARM32_SDL2),)
+pc: $(NATIVE)/play-vr2
+endif
+endif
 # Where the disc is orig/ itself, from its .gdi, the game reads every file of
 # it there, so make pc extracts those the build doesn't read too, once those
 # it reads have checked. build/disc.txt lists the .gdi's files

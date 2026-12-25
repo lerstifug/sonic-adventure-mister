@@ -9,6 +9,7 @@
 #include <string.h>
 #include <time.h>
 
+#include <atomic>
 #include <new>
 #include <string>
 #include <type_traits>
@@ -130,8 +131,14 @@ struct Backend {
     /* the window the game last asked, SA_ASPECT_*, and whether the pictures
      * from the next are 16:9 */
     uint32_t window_asked = SA_ASPECT_4_3;
-    bool wide = false;
+    /* the game's thread sets it, and a frontend may give the pictures on
+     * another */
+    std::atomic<bool> wide{false};
+    bool rate_held = false; /* sa_pc_rate_hold's */
     bool quit_sent = false;
+    /* the window's quit as sa_input_sample found it, over OpenGL ES: its
+     * thread alone reads the window's events, and the pictures' posts it */
+    std::atomic<bool> quit_asked{false};
     /* sound, which a window's device renders on its own thread, or else
      * sa_pc_audio_render on the caller's */
     pc::Sound sound;
@@ -565,10 +572,11 @@ bool pvr_file(const void *data, uint32_t size, pc::Image &image)
  * it */
 /* the order the scene gives its blends in. a raster over OpenGL composes none
  * per pixel (engine/gles/raster.cpp, engine/mister/raster.cpp), so its scene
- * sorts the triangles, or under SA_GL1 sets of them */
+ * sorts the triangles, or under SA_GL1 sets of them. SPEC VR2 sorts them as
+ * the PowerVR does (engine/mister/vr2.cpp) */
 uint32_t blend_of(const sa_pc_options &options)
 {
-#if defined(SA_GLES) || defined(SA_GL1)
+#if defined(SA_GLES) || (defined(SA_GL1) && !defined(SA_VR2))
     if (options.blend == SA_PC_BLEND_PIXEL) {
         return SA_PC_BLEND_TRIANGLE;
     }
@@ -781,11 +789,17 @@ sa_result sa_input_sample(sa_engine *engine, uint32_t port, sa_pad *pad)
     if (b.window == nullptr) {
         return SA_EMPTY;
     }
+#if defined(SA_GLES) || defined(SA_VR2)
+    if (pc::window_pump(b.window)) {
+        b.quit_asked = true;
+    }
+#else
     if (pc::window_pump(b.window) && !b.quit_sent &&
         sa::event_reserve(*engine) == SA_OK) {
         b.quit_sent = true;
         post(*engine, SA_EVENT_QUIT, SA_NULL, 0, engine->tick);
     }
+#endif
     return pc::window_pad(b.window, port, *pad);
 }
 
@@ -1406,7 +1420,13 @@ sa_result sa_present_end(sa_engine *engine)
         b.stats.parts = b.world.parts();
         b.stats.lights = b.world.lights();
     }
-    if (b.window != nullptr && pc::window_pump(b.window) && !b.quit_sent &&
+#if defined(SA_GLES) || defined(SA_VR2)
+    bool quit = b.quit_asked;
+#else
+    bool quit = b.window != nullptr && pc::window_pump(b.window);
+#endif
+
+    if (quit && !b.quit_sent &&
         sa::event_reserve(*engine) == SA_OK) {
         b.quit_sent = true;
         post(*engine, SA_EVENT_QUIT, SA_NULL, 0, engine->tick);
@@ -1629,9 +1649,17 @@ sa_result sa_scene_ended(sa_engine *engine, uint32_t scene)
     return SA_OK;
 }
 
+void sa_pc_rate_hold(sa_engine *engine, int held)
+{
+    if (engine != nullptr) {
+        backend(*engine).rate_held = held != 0;
+    }
+}
+
 /* the picture is 16:9 where the game asks 16:9 of both it and its window,
  * else 4:3. a 4:3 picture under a 16:9 window is refused. where the aspect
- * changes, applied holds 60 at 30, as the Dreamcast's engine does */
+ * changes, applied holds 60 at 30, as the Dreamcast's engine does. so does a
+ * hold of sa_pc_rate_hold's */
 sa_result sa_present_mode(sa_engine *engine, const sa_mode *asked,
                           sa_mode *applied)
 {
@@ -1651,7 +1679,7 @@ sa_result sa_present_mode(sa_engine *engine, const sa_mode *asked,
 
     *applied = *asked;
     applied->aspect = wide ? SA_ASPECT_16_9 : SA_ASPECT_4_3;
-    applied->rate = wide == b.wide ? asked->rate : 30;
+    applied->rate = wide == b.wide && !b.rate_held ? asked->rate : 30;
     b.wide = wide;
     return SA_OK;
 }
@@ -1680,9 +1708,10 @@ sa_result sa_pc_stats_read(sa_engine *engine, sa_pc_stats *stats)
     }
     std::string why;
 
-#ifndef SA_GLES
+#if !defined(SA_GLES) && !defined(SA_VR2)
     /* the raster over OpenGL ES has no figures of its own to wait for, and
-     * the wait would keep the game from going on while it draws */
+     * the wait would keep the game from going on while it draws. SPEC VR2's
+     * are those of the last picture it ended */
     b.raster.wait(b.last_frame);
 #endif
     collect(*engine);

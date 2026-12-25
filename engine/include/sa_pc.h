@@ -208,6 +208,9 @@ sa_result sa_pc_read_overview(sa_engine *engine, const sa_picture *picture,
                               void *rgba, uint32_t bytes, uint32_t *drawn);
 /* wait for the picture last ended, and give its figures */
 sa_result sa_pc_stats_read(sa_engine *engine, sa_pc_stats *stats);
+/* 1 holds a 60 the game asks of sa_present_mode at 30, and 0 lets it go. a
+ * frontend holds it where the host can't draw two pictures a frame */
+void sa_pc_rate_hold(sa_engine *engine, int held);
 /* between pictures: wait for every picture begun. it lets go of the
  * render-owned scene's pictures too, so nothing reads a released resource
  * again. every release's SA_EVENT_RETIRED is queued as the call returns.

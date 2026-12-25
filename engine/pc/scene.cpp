@@ -1307,6 +1307,22 @@ void Scene::join(uint32_t triangle, uint32_t set)
 void Scene::finish_sets()
 {
     const auto triangles = static_cast<uint32_t>(blend_indices_.size() / 3);
+
+    /* a raster that sorts each pixel takes the sets as the game drew them */
+    if (blend_ == SA_PC_BLEND_PIXEL) {
+        const auto first = static_cast<uint32_t>(vertices_.size());
+
+        vertices_.insert(vertices_.end(), blend_vertices_.begin(),
+                         blend_vertices_.end());
+        for (const BlendSet &s : blend_sets_) {
+            uint32_t *to = share(s.state, s.count, false, 0.0F, false, false);
+
+            for (uint32_t i = 0; i < s.count; i++) {
+                to[i] = first + blend_indices_[s.first + i];
+            }
+        }
+        return;
+    }
     const float *v = look();
     const float *focal = picture_.view.focal, *center = picture_.view.center;
 
