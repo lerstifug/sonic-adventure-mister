@@ -1048,6 +1048,19 @@ static int same_words(const uint32_t *a, const uint32_t *b, size_t count)
     return 1;
 }
 
+/* the game's palettes. its own layout keeps them at a word's alignment, where
+ * x86-64's rules have a compiler take 16 bytes for an array of their size and
+ * fault on the loads it then makes. so the address goes past what it knows */
+static const uint32_t *live_colors(void)
+{
+    const uint32_t *colors = (const uint32_t *)sa1_live_colors;
+
+#ifdef __GNUC__
+    __asm__("" : "+r"(colors));
+#endif
+    return colors;
+}
+
 /* the palettes as they stand, for the picture about to open or the draw about
  * to be made. where they changed since the last version given, they get a new
  * version. either way palettes_words then holds the last version given. the
@@ -1059,13 +1072,12 @@ static void snap_palettes(void)
     /* palettes_words holds the last version given, which they're tested
      * by: 24 KB a picture */
     if (palettes_id < 0 ||
-        !same_words(palettes_words, (const uint32_t *)sa1_live_colors,
-                    sizeof palettes_words / 4)) {
+        !same_words(palettes_words, live_colors(), sizeof palettes_words / 4)) {
         uint32_t id = (uint32_t)++palettes_id;
         /* sa_cap_palettes' head and id, which its words follow */
         uint8_t record[offsetof(sa_cap_palettes, words)];
 
-        memcpy(palettes_words, sa1_live_colors, sizeof palettes_words);
+        memcpy(palettes_words, live_colors(), sizeof palettes_words);
         memcpy(record + offsetof(sa_cap_palettes, palettes), &id, sizeof id);
         emit(SA_CAP_PALETTES, record, sizeof record, palettes_words,
              sizeof palettes_words);
@@ -1110,11 +1122,10 @@ static void palettes_drawn(uint32_t palette, int specular, int32_t points)
                      : points > SA_CAP_UNLIT_OFFSETS ? SA_CAP_UNLIT_OFFSETS
                                                      : (size_t)points;
 
-    if (!same_palette(&palettes_words[from],
-                      (const uint32_t *)&sa1_live_colors[from],
+    if (!same_palette(&palettes_words[from], &live_colors()[from],
                       (specular ? 2 : 1) * PALETTE_WORDS) ||
-        !same_palette(&palettes_words[unlit],
-                      (const uint32_t *)&sa1_live_colors[unlit], offsets)) {
+        !same_palette(&palettes_words[unlit], &live_colors()[unlit],
+                      offsets)) {
         snap_palettes();
     }
 }
