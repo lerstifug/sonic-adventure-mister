@@ -88,7 +88,7 @@ Put the disc's `.gdi` and its tracks in `orig/`. The first build extracts the
 disc's files from them and checks each one against `config/jp/SHA256SUMS`.
 You can also put the disc's files there already extracted, keeping their
 paths: `orig/1ST_READ.BIN`, `orig/SONICADV/...`. The top-level
-[README](../../README.md#build) says more about `orig/`.
+[README](../../README.md#regions) says more about `orig/`.
 
 ## 5. Build
 
