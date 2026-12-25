@@ -32,7 +32,7 @@ mkdir -p "$mirror"
 
 # the sources: the tree but what follows, each file deleted from it deleted
 # from the copy. the excluded go untouched there
-rsync -a --delete --exclude=/build/ --exclude=/orig/ --exclude=/tools/ --exclude=/.git/ "$tree/" "$mirror/"
+rsync -a --delete --exclude=/build/ --exclude=/orig/ --exclude='/disc_*/' --exclude=/tools/ --exclude=/.git/ "$tree/" "$mirror/"
 # tools/ holds the build's own scripts too, tools/regions.py and its kin,
 # which the Makefile runs: those the tree tracks go each time
 git -C "$tree" ls-files tools | rsync -a --files-from=- "$tree/" "$mirror/"

@@ -86,10 +86,10 @@ NATIVE_NEEDS := $(NATIVE_MK) $(NATIVE)/request.txt $(NATIVE_TOOLCHAIN)
 # each event and each character's motions. The movie player and the hand-off
 # to Dream Passport are the shim's. An image's content comes from build/gen/
 # where its data.txt says it has one
-NATIVE_PROGRAMS := $(filter-out 1st_read advertise movie loader,$(patsubst $(CONFIG)/%/splits.txt,%,$(wildcard \
-	$(CONFIG)/*/splits.txt)))
+NATIVE_PROGRAMS := $(filter-out 1st_read advertise movie loader,$(sort $(foreach r,$(CHAIN),$(patsubst config/$r/%/splits.txt,%,$(wildcard \
+	config/$r/*/splits.txt)))))
 NATIVE_IMAGES := 1st_read advertise $(NATIVE_PROGRAMS)
-NATIVE_GEN_C  := $(patsubst $(CONFIG)/%/data.txt,build/gen/%/content.c,$(wildcard $(NATIVE_IMAGES:%=$(CONFIG)/%/data.txt)))
+NATIVE_GEN_C  := $(foreach i,$(NATIVE_IMAGES),$(if $(wildcard $(call image_dir,$i)/data.txt),build/gen/$i/content.c))
 ifneq ($(filter native pc play $(NATIVE)/%,$(MAKECMDGOALS)),)
 $(call check_host,$(NATIVE_CC) readelf $(if $(NATIVE_WINDOWS),,$(NATIVE_NM)))
 ifneq ($(NATIVE_ARM64),)
@@ -142,6 +142,8 @@ endif
 # game's C keeps SHC's rules, as GCC_AS_SHC in config/gcc.mk gives them: no
 # strict aliasing, null tests kept, signed arithmetic that wraps. Common
 # symbols link as SHC's do. The census, not the build, keeps the warnings.
+# The console's RAM holds the strings, and the later releases write the
+# language's letter into a texture's name, so a string can be written.
 # On Windows the game's errno, SHC's word _errno, takes another name, as the
 # UCRT's _errno is a function
 # SHC's char is signed, as x86-64's is, where ARM64's is not
@@ -185,7 +187,7 @@ NATIVE_RESOURCE := $(shell $(NATIVE_CC) -print-resource-dir 2>/dev/null)
 NATIVE_CFLAGS := $(NATIVE_ARCH) -std=gnu89 -ffreestanding -nostdinc -isystem $(NATIVE_RESOURCE)/include -DNONMATCHING $(REGION_CPP) \
 	-include engine/native/prelude.h $(NATIVE_OPT) -g -fcommon \
 	-fno-strict-aliasing -fno-delete-null-pointer-checks -fwrapv -ffp-contract=off -fno-builtin -fms-extensions \
-	-Wno-error=return-mismatch -w $(if $(NATIVE_WINDOWS),-D_errno=sa1_errno)
+	-fwritable-strings -Wno-error=return-mismatch -Wno-error=incompatible-pointer-types -w $(if $(NATIVE_WINDOWS),-D_errno=sa1_errno)
 # The game's C, its data and the SDK's pass through the float pass,
 # which gives each constant and static initializer SHC's value and wraps each
 # product SHC wouldn't fuse, so -ffp-contract=on fuses as R26 and R32 do and FMA
@@ -199,7 +201,7 @@ NATIVE_PASS_CFLAGS := $(filter-out -ffp-contract=off,$(NATIVE_CFLAGS)) $(if $(NA
 # whose double is a float calls the runtime's frexp, which takes a float, as
 # native_frexp: the host's frexp takes a double, and the host's C keeps the
 # name
-native_pass_flags = $(NATIVE_PASS_CFLAGS) -ffp-contract=$(if $(filter r26 r32,$1),on,off) \
+native_pass_flags = $(NATIVE_PASS_CFLAGS) -ffp-contract=$(if $(filter r26 r32 v51r03,$1),on,off) \
 	$(if $(filter -fpu=single -double=float,$2),-Ddouble=float -Dfrexp=native_frexp)
 # The pass reads each source under the release and the flags SHC builds it
 # with. The Makefile's routes give them:
@@ -210,13 +212,18 @@ native_pass_flags = $(NATIVE_PASS_CFLAGS) -ffp-contract=$(if $(filter r26 r32,$1
 # where R32 builds it though it is the SDK's
 native_r10 = $(filter $(PATCHED_C) $(ASMCODE),$1)
 native_r32 = $(filter $(KAMUI_C),$1)
+# $(call native_release,SOURCE,ROUTE) is the release that builds SOURCE on
+# ROUTE, GAME, SDK or RUNTIME, as compilers.mk's lists and the Makefile's
+# release give it, in the float pass's spelling: the releases after Japan's
+# build nearly all of it under V51R03
+native_release = $(patsubst R%,r%,$(patsubst V51R%,v51r%,$(call release,$1,$2)))
 # compilers.mk gives a source flags of its own by naming its matching
 # and Dreamcast objects, which the slice's object is not. Its own() names
 # the slice's object too. A line of its that adds -double=float to SDK for
 # a Dreamcast object adds it here for the slice's object of that source, so
 # the pass reads the source as SHC builds it
 NATIVE_DOUBLE_FLOAT := $(shell awk '/SDK \+= .*-double=float/ { for (i = 1; i <= NF; i++) \
-	if (sub(/^build\/dc\//, "", $$i) && sub(/\.o:?$$/, "", $$i)) print $$i }' $(CONFIG)/compilers.mk)
+	if (sub(/^build\/dc\//, "", $$i) && sub(/\.o:?$$/, "", $$i)) print $$i }' $(COMPILERS_MK))
 $(foreach s,$(NATIVE_DOUBLE_FLOAT),$(eval $(NATIVE)/obj/$s.o: private SDK += -double=float))
 native_pass = $(NATIVE_CC) $(call native_pass_flags,$2,$3) $1 -E -MD -MP -MT $@ -MF $(@:.o=.d) \
 	-o $(@:.o=.i) $< && \
@@ -234,7 +241,7 @@ NATIVE_GEN_INC  := sdk/include $(addprefix $(NATIVE_TREE)/,src modules)
 # content in place of their gen/ ranges; and the runner and the SDK's shim
 # under engine/native/
 NATIVE_GAME_C := $(sort $(filter src/%.c modules/%.c events/%.c,$(shell awk '!/^#/ && NF { print $$1 }' \
-	$(NATIVE_IMAGES:%=$(CONFIG)/%/splits.txt))) $(NONMATCHING_C))
+	$(foreach i,$(NATIVE_IMAGES),$(call image_dir,$i)/splits.txt))) $(NONMATCHING_C))
 NATIVE_SHIM_C := $(wildcard engine/native/*.c)
 # The game adapter, which turns the game's draws into the contracts' records.
 # It reads Ninja's state by the game's own headers, as the slice compiles
@@ -310,32 +317,32 @@ $(NATIVE)/obj/sdk/ninja/debug.o: private NATIVE_DEFS := -Ibuild/gen/sdk
 NATIVE_HEADERS := $(NATIVE)/headers.txt
 $(call record,$(NATIVE_HEADERS),$(sort $(filter %.h,$(C_FILES)) $(wildcard $(addsuffix /*.h,engine/native engine/sa1 \
 	$(ENGINE_INCLUDE) engine/numeric))))
-NATIVE_PASSES := $(NATIVE_PRELUDE) $(CONFIG)/compilers.mk $(FLOATS) engine/tools/marks.py engine/tools/refs.py \
+NATIVE_PASSES := $(NATIVE_PRELUDE) $(COMPILERS_MK) $(FLOATS) engine/tools/marks.py engine/tools/refs.py \
 	$(NATIVE_NEEDS) $(NATIVE_HEADERS) $(NATIVE_TREE)/overlaid.txt
 $(NATIVE_GAME_C:%.c=$(NATIVE)/obj/%.o): $(NATIVE)/obj/%.o: $(NATIVE_TREE)/%.c $(NATIVE_PASSES)
 	@$(call status,native,$*.c)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(call native_pass,$(NATIVE_DEFS) $(addprefix -I,$(NATIVE_GAME_INC)),$(if $(call native_r10,$*.c),r10,r32),$(if \
-		$(call native_r10,$*.c),$(SDK),$(GAME)))
+	$(Q)$(call native_pass,$(NATIVE_DEFS) $(addprefix -I,$(NATIVE_GAME_INC)),$(call \
+		native_release,$*.c,$(if $(call native_r10,$*.c),SDK,GAME)),$(if $(call native_r10,$*.c),$(SDK),$(GAME)))
 $(NATIVE_RUNTIME_C:%.c=$(NATIVE)/obj/%.o): $(NATIVE)/obj/%.o: %.c $(NATIVE_PASSES)
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(call native_pass,-Isdk/include -Isdk,r32,$(if $(filter $(NATIVE_WIDE_C),$<),,-fpu=single))
+	$(Q)$(call native_pass,-Isdk/include -Isdk,$(call native_release,$<,RUNTIME),$(if $(filter $(NATIVE_WIDE_C),$<),,-fpu=single))
 $(NATIVE_SDK_C:%.c=$(NATIVE)/obj/%.o): $(NATIVE)/obj/%.o: %.c $(NATIVE_PASSES)
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(call native_pass,$(NATIVE_DEFS) -Isdk/include -Isdk,$(if $(call native_r32,$<),r32,r10),$(if \
-		$(call native_r32,$<),$(GAME),$(SDK)))
+	$(Q)$(call native_pass,$(NATIVE_DEFS) -Isdk/include -Isdk,$(call native_release,$<,$(if \
+		$(call native_r32,$<),GAME,SDK)),$(if $(call native_r32,$<),$(GAME),$(SDK)))
 $(NATIVE)/obj/gen/%.o: build/gen/%.c $(NATIVE_PASSES)
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(call native_pass,$(addprefix -I,$(NATIVE_GEN_INC)),r32,$(GAME))
+	$(Q)$(call native_pass,$(addprefix -I,$(NATIVE_GEN_INC)),$(call native_release,$<,GAME),$(GAME))
 # The runner and the shim are the host's C, against the host's headers
 # A 32-bit C library lists no directory whose entries' numbers take 64 bits,
 # as ext4's do, unless its calls are the 64-bit ones
 NATIVE_SYSTEM := $(if $(NATIVE_WINDOWS),--sysroot=$(LLVM_MINGW))$(if $(NATIVE_ARM64),--sysroot=$(NATIVE_SYSROOT))$(if \
 	$(NATIVE_ARM32),--sysroot=$(ARM32_SYSROOT) -D__ptr32= -D__uptr= -D_FILE_OFFSET_BITS=64)
-NATIVE_HOST_CFLAGS := $(NATIVE_ARCH) $(NATIVE_SYSTEM) -std=gnu17 -O1 -g -fms-extensions -fno-strict-aliasing -ffp-contract=off $(NATIVE_ROUNDING) \
+NATIVE_HOST_CFLAGS := $(REGION_CPP) $(NATIVE_ARCH) $(NATIVE_SYSTEM) -std=gnu17 -O1 -g -fms-extensions -fno-strict-aliasing -ffp-contract=off $(NATIVE_ROUNDING) \
 	-DNATIVE_DOMAIN=$(NATIVE_DOMAIN)$(if $(NATIVE_ARM32),UL,ULL) -Iengine/native -Iengine/sa1 -I$(ENGINE_INCLUDE) $(PLAY_MATH_INCLUDE)
 # Each object's .d file names the headers its compile read, as an object of
 # the game's C does
@@ -401,7 +408,7 @@ $(NATIVE)/asm.o: $(NATIVE)/asm.c $(NATIVE_NEEDS) $(NATIVE_HEADERS)
 	$(Q)$(call native_reads,$(NATIVE_HOST_CFLAGS)) && $(NATIVE_CC) $(NATIVE_HOST_CFLAGS) -w -c -o $@ $<
 # Ninja's system source runs but for what waits on the hardware, whose names
 # the shim takes
-$(NATIVE)/obj/sdk/ninja/njSystem.o: private NATIVE_DEFS := -DnjInitSystem=ninja_init_system \
+$(NATIVE)/obj/sdk/ninja/njSystem.o: private NATIVE_DEFS := -Ibuild/gen/sdk -DnjInitSystem=ninja_init_system \
 	-DnjChangeSystem=ninja_change_system -DnjInitVertexBuffer=ninja_init_vertex_buffer \
 	-DnjWaitVSync=ninja_wait_vsync -DnjSetVSyncFunction=ninja_set_vsync_function -DnjExitSystem=ninja_exit_system
 $(NATIVE)/obj/sdk/ninja/njTexture.o: private NATIVE_DEFS := -DnjLoadTexture=ninja_load_texture \
@@ -439,10 +446,16 @@ endif
 # loads.c gives back as the loader reads the program's file again, by
 # programs.c's table
 native_program_obj = $(filter $(addprefix $(NATIVE)/obj/,$(patsubst %.c,%.o,$(filter-out src/%,$(filter %.c,$(shell \
-	awk '!/^#/ && NF { print $$1 }' $(CONFIG)/$1/splits.txt))))) $(NATIVE)/obj/gen/$1/%,$(NATIVE_OBJ))
+	awk '!/^#/ && NF { print $$1 }' $(call image_dir,$1)/splits.txt))))) $(NATIVE)/obj/gen/$1/%,$(NATIVE_OBJ))
 # NATIVE_PROGRAM_OBJ is each program's name, with a colon, then its objects
 NATIVE_PROGRAM_OBJ := $(foreach s,$(NATIVE_PROGRAMS),$s: $(call native_program_obj,$s))
 NATIVE_REST_OBJ := $(filter-out $(NATIVE_PROGRAM_OBJ),$(NATIVE_OBJ))
+# The menus share their dialogs and font with the summary, whose copy they
+# read. The releases after Japan's share them with the boot screens too, so
+# there the menus link a copy of their own, as their image holds one
+ifneq ($(filter alertwnd,$(NATIVE_PROGRAMS)),)
+NATIVE_REST_OBJ += $(filter $(NATIVE_PROGRAM_OBJ),$(call native_program_obj,advertise))
+endif
 NATIVE_LINK_OBJ := $(NATIVE_REST_OBJ) $(NATIVE_PROGRAMS:%=$(NATIVE)/program-%.o) $(NATIVE)/programs.o \
 	$(NATIVE)/disc.o
 # A link names its objects by make's lists, which the tables and the host
@@ -475,7 +488,7 @@ $(NATIVE_PROGRAMS:%=$(NATIVE)/program-%.r): $(NATIVE)/program-%.r: $(NATIVE_OBJ)
 		$(NATIVE_LINKED)
 	@$(call status,link,$@)
 	$(Q)$(NATIVE_PARTIAL) $(call native_anchors,$*) -o $@ $(call native_program_obj,$*)
-$(NATIVE)/programs.c: engine/tools/programs.py config/imports.txt $(CONFIG)/1st_read/imports.txt $(NATIVE_MEMORY) \
+$(NATIVE)/programs.c: engine/tools/programs.py config/imports.txt $(call image_dir,1st_read)/imports.txt $(NATIVE_MEMORY) \
 		$(NATIVE_REST_OBJ) $(NATIVE_PROGRAMS:%=$(NATIVE)/program-%.r) $(NATIVE_LINKED) $(NATIVE_EXPLORED)
 	@$(call status,programs,$@)
 	$(Q)NM=$(NATIVE_NM) $(python_cmd) engine/tools/programs.py $(NATIVE_EXPLORING) $(NATIVE) $(NATIVE_PROGRAMS) -- \
@@ -512,8 +525,8 @@ $(NATIVE)/disc.o: $(NATIVE)/disc.c engine/native/native.h $(NATIVE_NEEDS)
 # and play's link gives the engine's calls. A name with no row fails the
 # build, and so does a row no object needs
 $(NATIVE)/stubs.c: $(NATIVE_LINK_OBJ) engine/tools/stubs.py engine/native/stubs.txt engine/tools/coff.py \
-		$(NATIVE_MEMORY) $(CONFIG)/1st_read/symbols.txt $(CONFIG)/1st_read/imports.txt \
-		$(foreach i,advertise b_robo b_e101_r loader,$(CONFIG)/$i/splits.txt) $(NATIVE_LINKED) $(NATIVE_EXPLORED)
+		$(NATIVE_MEMORY) $(call image_dir,1st_read)/symbols.txt $(call image_dir,1st_read)/imports.txt \
+		$(foreach i,advertise b_robo b_e101_r loader,$(wildcard $(call image_dir,$i)/splits.txt)) $(NATIVE_LINKED) $(NATIVE_EXPLORED)
 	@$(call status,stubs,$@)
 	$(Q)NM=$(NATIVE_NM) $(python_cmd) engine/tools/stubs.py $@ $(NATIVE_LINK_OBJ) --aliases $(NATIVE)/aliases.txt \
 		--base $(NATIVE_DOMAIN) $(if $(NATIVE_WINDOWS)$(NATIVE_ARM),--libraries $(NATIVE_LIBRARIES)) $(NATIVE_EXPLORING)

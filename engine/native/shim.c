@@ -297,6 +297,27 @@ int32_t syCfgSetSoundMode(int32_t mode)
     return 0;
 }
 
+/* the language the console is set to, which the releases after Japan's start
+ * their texts in: SYD_CFG_ENGLISH, or the one SA_LANGUAGE names by
+ * shinobi.h's number, 0 for Japanese to 5 for Italian */
+int32_t syCfgGetLanguage(int32_t *language)
+{
+    const char *named = getenv("SA_LANGUAGE");
+
+    *language = named && named[0] >= '0' && named[0] <= '5' && !named[1]
+                    ? named[0] - '0'
+                    : 1;
+    return 0;
+}
+
+/* the display those releases ask for: SYE_CBL_VGA, a progressive picture at
+ * 60 Hz, as the host's is. so they ask for no 50 or 60 Hz, and take no extra
+ * step for 50 */
+int32_t syCblCheck(void)
+{
+    return 1;
+}
+
 int32_t syCfgGetSoundMode(int32_t *mode)
 {
     *mode = sound_mode;
@@ -857,6 +878,9 @@ struct summary {
     void *entries[9];
 };
 extern struct summary summary_entries __attribute__((weak));
+/* ALERTWND.PRS, the boot screens of the releases after Japan's, begins so
+ * too, with two screens' entries: alertwnd_entries, its program's own name */
+#define ALERTWND_HEAD_SIZE (2 * sizeof(struct advertise))
 
 /* an event's file begins with its entry and its texture list, which
  * src/event/play.c reads at EVENT_MODULE. once an event decodes there, the
@@ -865,11 +889,14 @@ extern struct summary summary_entries __attribute__((weak));
 #define EVENT_MODULE 0x0cb80000U
 #define EVENT_HEAD_SIZE (2 * sizeof(void *))
 
-/* the four events the disc stores as another's bytes (tools/images.py's
- * EVENT_ALIASES). each runs the program of the event it repeats */
+/* the events the disc stores as another's bytes (tools/images.py's
+ * EVENT_ALIASES). each runs the program of the event it repeats. the
+ * releases after Japan's hold programs of their own for two of its four */
 static const char *const event_aliases[][2] = {
+#if REGION <= REGION_JAPAN
     {"EV0054.PRS", "EV0029.PRS"},
     {"EV0111.PRS", "EV0101.PRS"},
+#endif
     {"EV0177.PRS", "EV0176.PRS"},
     {"EV017B.PRS", "EV017A.PRS"},
 };
@@ -957,6 +984,16 @@ int32_t prs_decompress(void *source, void *dest)
     if (lies_at(dest, MODULE_AREA) &&
         !strcasecmp(native_last_opened, "SUMMARY.PRS") && &summary_entries) {
         memcpy(dest, &summary_entries, sizeof summary_entries);
+    }
+    if (lies_at(dest, MODULE_AREA) &&
+        !strcasecmp(native_last_opened, "ALERTWND.PRS")) {
+        const char *head = native_symbol("alertwnd_entries");
+
+        if (head) {
+            memcpy(dest, head, ALERTWND_HEAD_SIZE);
+        } else {
+            fprintf(stderr, "sa1: no program for ALERTWND.PRS\n");
+        }
     }
     if (lies_at(dest, EVENT_MODULE) && !strncasecmp(file, "EV", 2)) {
         write_event_head(dest, file);

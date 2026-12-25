@@ -2,6 +2,8 @@
 /build/
 /orig/*
 !/orig/.gitkeep
+# other releases' discs, beside orig/'s
+/disc_*/
 /tools/wibo-*
 /tools/shc-*
 /tools/llvm

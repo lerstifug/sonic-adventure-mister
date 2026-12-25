@@ -68,7 +68,7 @@ For [upgrade saves](GCC.md#saving-an-upgrade), reload after the pickup and after
 
 ## PC and engine
 
-The PC port uses the Japanese disc on x86-64 Linux. Install Python 3.9 or later, a C compiler, Clang, a C++17 toolchain, `readelf`, `nm` and `objcopy`. The first build downloads Vulkan headers, glslang and pl_mpeg.
+The PC port uses the disc that `REGION` names, Japan’s by default, on x86-64 Linux. Install Python 3.9 or later, a C compiler, Clang, a C++17 toolchain, `readelf`, `nm` and `objcopy`. The first build downloads Vulkan headers, glslang and pl_mpeg.
 
 Run `make pc` before `make native` or `make play`. For a window, install Vulkan and SDL3 before building. If `pkg-config --libs sdl3` canâ€™t find SDL3, the [build](engine/mk/replay.mk) supports only headless runs.
 

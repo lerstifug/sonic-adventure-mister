@@ -80,7 +80,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
 from images import elsewhere  # noqa: E402
-from regions import run  # noqa: E402
+from regions import number, run  # noqa: E402
 
 ROOTS = 'src', 'modules', 'events'
 # what the game's C reaches by a path from its own directory outside the
@@ -91,6 +91,10 @@ MARK = '__ptr32 __uptr'
 OVERLAY = re.compile(r'#define\s+\w+\(\w+\)\s+\(\(struct (\w+)\s*\*\)\s*&?\(\w+\)->(?:work|vars|motion|force|extra)\)')
 # a struct a cast lays over a task's records in place
 CAST = re.compile(r'\(\s*struct (\w+)\s*\*\s*\)\s*&?\s*\(?\s*\w+\)?\s*->\s*(?:work|vars|motion|force|extra)\b')
+# a struct a task's extra points at, which a cast of the later releases names
+# as it names one laid over the record: the garden's entry, whose own block of
+# the heap holds it as wide as the host's
+BEHIND = {'alife_entry'}
 # a struct's definition, whose body holds no brace at a line's start: a
 # typedef's ends at one, and its match goes no further
 STRUCT = re.compile(r'(struct (\w+)\s*\{)((?:(?!\n\}).)*?)(\n\};)', re.S)
@@ -116,10 +120,14 @@ TYPEDEF = re.compile(r'(typedef struct\s*\w*\s*\{)((?:(?!\n\}).)*?)(\n\}\s*(\w+)
 
 # a rewrite is (the text, what stands in its place), and a third field where
 # the text stands another count of times than once
+# whether the build's release comes after Japan's, whose sources hold other
+# lines at some sites. the tables below give those sites by it
+LATER = number() > 0
 SITES = {
     # clang's backend can't select a conditional that mixes the widths
     'src/player/e102_shot.c': [
-        ('shot->player != NULL ? shot->player :', 'shot->player != NULL ? (struct task_work *)shot->player :'),
+        ('shot->player != NULL ? shot->player :', 'shot->player != NULL ? (struct task_work *)shot->player :',
+         2 if LATER else 1),
     ],
     'src/player/player.c': [
         ('anim->state == PLAYER_ANIM_BLENDING ? anim->blend\n',
@@ -168,6 +176,9 @@ SITES = {
         ('if ((child = task_create(create, TASK_UNLINKED, step), child != NULL)) {',
          'if ((native_hook_task_parent(parent), child = task_create(create, TASK_UNLINKED, step), child != NULL)) {'),
     ],
+    # the create gives a piece the console's bytes, and a host's wider pointer
+    # in it ran the last pieces over the next heap block
+    'modules/stg06/debris.c': [('#define PIECE_ROOM 60', '#define PIECE_ROOM (sizeof(struct debris_piece) + 4)')],
     # the adapter keys a flake's first draw to the flake, though the player's
     # step makes it
     'modules/stg08/snow_trail.c': [
@@ -179,6 +190,9 @@ SITES = {
         ('    sound_end_act();\n    world_load_act(world_stage, world_act);\n}\n',
          '    sound_end_act();\n    world_load_act(world_stage, world_act);\n'
          '    native_land_loaded(world_land, STAGE_ACT(world_stage, world_act), world_land_material);\n}\n'),
+        # the later releases change the act only while a stage plays
+        ('void world_change_act(Sint16 by)\n{\n    if (stage_playing()) {\n',
+         'void world_change_act(Sint16 by)\n{\n    if (stage_playing()) {\n        native_land_released();\n') if LATER else
         ('void world_change_act(Sint16 by)\n{\n    world_release_act(world_stage, world_act);\n',
          'void world_change_act(Sint16 by)\n{\n    native_land_released();\n'
          '    world_release_act(world_stage, world_act);\n'),
@@ -214,7 +228,10 @@ SITES = {
     ],
     'src/stage/stage.c': [
         ('static void stage_start(void)\n{\n', 'static void stage_start(void)\n{\n    native_hook_stage_start();\n'),
-        # the stage's loop steps it at two places
+        # the stage's loop steps it at two places. the later releases' 50 Hz
+        # count of steps follows each
+        ('        stage_run_step();\n        /* a 50 Hz display',
+         '        stage_run_step();\n        native_hook_stage_step();\n        /* a 50 Hz display', 2) if LATER else
         ('        stage_run_step();\n#ifdef NONMATCHING\n        present_step();\n',
          '        stage_run_step();\n        native_hook_stage_step();\n#ifdef NONMATCHING\n        present_step();\n',
          2),
@@ -230,8 +247,9 @@ SITES = {
     'src/sound/sound.c': [(f'{kind} {name}(', f'{kind} native_real_{name}(') for kind, name in (
         ('int', 'sound_play'), ('int', 'sound_play_at'), ('int', 'sound_play_held'), ('int', 'sound_play_for'),
         ('int', 'sound_play_at_for'), ('int', 'sound_play_around'), ('void', 'sound_stop'), ('void', 'sound_stop_id'),
-        ('void', 'sound_set_volume'), ('void', 'sound_set_pan'), ('void', 'sound_set_pitch'), ('void', 'sound_mute'),
-        ('void', 'sound_unmute'))],
+        # these answer whether the driver took them in the later releases
+        *((('int' if LATER else 'void'), name) for name in (
+            'sound_set_volume', 'sound_set_pan', 'sound_set_pitch', 'sound_mute', 'sound_unmute')))],
     # and round each load of a file, and one at each piece of music or voice
     # the game asks for, and at each PVM's load
     'src/sound/stream.c': [
@@ -260,6 +278,10 @@ WIDE_SITES = {
         ('Uint8 heap_arena[HEAP_SIZE + sizeof(struct heap_block)]\n    __attribute__((aligned(HEAP_BOUNDARY)));\n',
          ''),
         ('#define HEAP_SIZE 0x90000', '#define HEAP_SIZE 0x120000'),
+        # the heap's fill starts from a pointer the optimizer can't see through:
+        # it would address the heap by the 32-bit signed displacement that
+        # heap_arena's address, past 2 GB, doesn't fit
+        ('    fill = heap_arena;\n', '    fill = heap_arena;\n    __asm__("" : "+r"(fill));\n'),
     ],
 }
 # what only a host of 4-byte pointers needs of the copy. shinobi.h's
@@ -280,7 +302,8 @@ NARROW_SITES = {
 # by nothing, and a list's pointer is the count of what it sent
 QUEUE = '& 0xffe0UL) | (Uint32)console_queues)'
 QUEUES = {
-    'sdk/ninja/njkm.c': [('& 0x03ffffff) | 0xe0000000)', QUEUE, 15),
+    # the later releases' draws take more of them
+    'sdk/ninja/njkm.c': [('& 0x03ffffff) | 0xe0000000)', QUEUE, 26 if LATER else 15),
                          ('(Uint32)vertex & 0x03ffffff)', '(Uint32)vertex & 0xffe0UL)')],
     'sdk/ninja/njModelE.c': [('& 0x03ffffff) | 0xe0000000)', QUEUE)],
     'src/draw/text.c': [('(0xe0000000 | (text_list_ptr & 0x03ffffff))',
@@ -350,18 +373,24 @@ MARKED_SITES = {
     # at a record's keys
     'sdk/ninja/njCameraMotion.c': [
         ('    void *p[5];\n    Uint32 nb[5];', f'    void *{MARK} p[5];\n    Uint32 nb[5];'),
-        ('    void **keys;\n    void *data;', f'    void *{MARK} *keys;\n    void *data;', 2),
+        # Japan's SDK steps the keys word by word, and the later releases' by
+        # the entry's own struct
+        *(() if LATER else (('    void **keys;\n    void *data;', f'    void *{MARK} *keys;\n    void *data;', 2),)),
     ],
     # a blend's keys, which motion_blend_free and player_anim_free_blend step
     # word by word
     'src/draw/motion.c': [BLEND],
-    'events/shared/motion.c': [BLEND],
+    'events/shared/motion.c': [
+        ('    void **data = (void **)motion->blend->motion->mdata;',
+         f'    void *{MARK} *data = (void *{MARK} *)motion->blend->motion->mdata;') if LATER else BLEND],
     # The slot belongs to the object. Its child and sibling each hold
     # one 32-bit address even when the pointer to the slot is wider.
     'src/player/player.h': [
         ('player_rig_set_link(NJS_OBJECT **slot,', f'player_rig_set_link(NJS_OBJECT *{MARK} *slot,'),
     ],
     'src/player/player.c': [
+        ('    void **keys = (void **)anim->blend->motion->mdata;',
+         f'    void *{MARK} *keys = (void *{MARK} *)anim->blend->motion->mdata;') if LATER else
         ('    void **keys = (void **)motion->mdata;', f'    void *{MARK} *keys = (void *{MARK} *)motion->mdata;'),
     ],
     # a message file's runs of lines, which script.c walks, by its
@@ -441,7 +470,7 @@ LAYOUTS = {
     'modules/adv02/crowd.c': {'struct walk_path': 8},
     'sdk/include/njtypes.h': {'NJS_OBJECT': 52, 'NJS_MODEL': 40, 'NJS_MESHSET': 24, 'NJS_MOTION': 12, 'NJS_ACTION': 8,
                               'NJS_MDATA1': 8, 'NJS_MDATA2': 16, 'NJS_MDATA3': 24, 'NJS_MDATA4': 32, 'NJS_MKEY_P': 8},
-    'sdk/ninja/njCameraMotion.c': {'struct motion_data5': 40},
+    'sdk/ninja/njCameraMotion.c': {'NJS_MDATA5' if LATER else 'struct motion_data5': 40},
 }
 # a static initializer's address in a 32-bit word, and the mark that stands in
 ADDRESS32 = re.compile(r'\(Sint32\)\s*')
@@ -654,7 +683,7 @@ def tree(dest, narrow=False, mapped=False):
     if lost:
         sys.exit(f'struct {min(lost)}: RECORDS or FILES marks it, and no source of the tree defines it')
     names = nested(RECORDS | FILES | {m[1] for text in sources.values()
-                                      for m in (*OVERLAY.finditer(text), *CAST.finditer(text))}, sources)
+                                      for m in (*OVERLAY.finditer(text), *CAST.finditer(text))}, sources) - BEHIND
     written = 0
     for path, text in sources.items():
         for old, replacement, *count in (*SITES.get(path.as_posix(), ()),

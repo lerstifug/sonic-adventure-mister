@@ -50,12 +50,14 @@ Without a disc, [`make check`](TESTING.md#matching-build) checks the linked outp
 
 ### PC port
 
-On **x86-64 Linux**, use the Japanese disc and install the [PC build tools](TESTING.md#pc-and-engine), SDL3 and Vulkan. The game opens at the menus and saves to a [local VMU](ENGINE.md#starting-the-game).
+On **x86-64 Linux**, use a Japanese, US or European disc and install the [PC build tools](TESTING.md#pc-and-engine), SDL3 and Vulkan. The game opens at the menus and saves to a [local VMU](ENGINE.md#starting-the-game).
 
 ```sh
 make pc
 build/engine/native/play
 ```
+
+For a US or European disc, use `make pc REGION=us` or `make pc REGION=eu`.
 
 After `make pc`, `make play` jumps straight to Emerald Coast without loading your usual VMU.
 
@@ -69,7 +71,7 @@ Run one `make` command at a time per checkout. Use `-j` to build in parallel.
 
 ### Regions
 
-Both Dreamcast builds default to Japan. For a US or European disc, pass `REGION=us` or `REGION=eu` to each build command.
+The Dreamcast and PC builds default to Japan. For a US or European disc, pass `REGION=us` or `REGION=eu` to each build command.
 
 **Switching regions?** Use a separate checkout or run `make clean` and replace the contents of `orig/`. Cleaning removes `build/` and leaves `orig/` alone. Extraction skips files that already exist.
 

@@ -9,7 +9,7 @@ have yet to run on the handheld's own screen.
 
 It is the PC game's native slice ([ENGINE.md](../../ENGINE.md#native-game))
 under `NATIVE_HOST=arm64`, cross-compiled on x86-64 Linux or WSL2, from the
-Japanese disc alone.
+Japanese disc or the [US one](#the-us-disc).
 
 ## What it needs
 
@@ -49,6 +49,22 @@ NATIVE_HOST=arm64 NATIVE_SYSROOT=$HOME/arm64-sysroot make -j6 pc
 `ARM64_CPU` is clang's `-mcpu`, `cortex-a35` by default. The game is
 `build/engine/native-arm64/play`. Six jobs took 7 GB of memory at most;
 sixteen ran a PC of 24 GB out of it, which ends WSL.
+
+## The US disc
+
+US 1.005 (`MK-51000`) builds the US game, with its English voices, text and
+menus, from the US sources and the US disc's files. Put the disc's tracks and
+a `.gdi` that names them in `disc_usa/`, and on WSL:
+
+```sh
+REGION=us engine/tools/arm64wsl.sh
+```
+
+It has a copy of its own, `~/sonic-arm64-us`. A new one needs the fetched
+tools of `~/sonic-arm64/tools`, or `make` fetches them. The handheld's
+`disc/` then takes the files `make` extracted into `disc_usa/`: a `play` of
+one region refuses another's disc. Texts start in English, and `SA_LANGUAGE`
+names another by number, from 0, Japanese, to 5, Italian.
 
 ## Running
 

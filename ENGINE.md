@@ -241,7 +241,7 @@ The sound CPU runs independently. Audio can keep looping while the SH-4 stalls, 
 
 ## Native game
 
-[`make pc`](TESTING.md#pc-and-engine) builds the PC port from the Japanese disc on x86-64 Linux. Clang compiles the [shared game C](GCC.md#switches) to LLVM IR, leaving out SH-4 instructions and Dreamcast draw submissions.
+[`make pc`](TESTING.md#pc-and-engine) builds the PC port from the Japanese, US or European disc on x86-64 Linux, by `REGION`. Clang compiles the [shared game C](GCC.md#switches) to LLVM IR, leaving out SH-4 instructions and Dreamcast draw submissions.
 
 | Tool | Responsibility |
 |---|---|

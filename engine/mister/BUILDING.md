@@ -7,7 +7,7 @@ a core that takes the Dreamcast chip's own commands.
 
 It is the PC game's native slice ([ENGINE.md](../../ENGINE.md#native-game))
 under `NATIVE_HOST=arm32`, cross-compiled on x86-64 Linux or WSL2, from the
-Japanese disc alone.
+Japanese disc or the [US one](#the-us-disc).
 
 ## What it needs
 
@@ -39,6 +39,27 @@ The game is `play` in `build/engine/native-arm32/`. **Mind the
 memory**: one step on a large generated source (`build/gen/*/content.c`) takes 1.2 GB. Four of those
 at once passed 3.4 GB, and a PC short of memory ends WSL, which leaves empty
 objects that make takes for finished ones. Two at a time stayed within it.
+
+## The US disc
+
+US 1.005 (`MK-51000`) builds the US game, with its English voices, text and
+menus, from the US sources and the US disc's files. Put the disc's tracks and
+a `.gdi` that names them in `disc_usa/`, and on WSL:
+
+```sh
+REGION=us engine/tools/misterwsl.sh
+```
+
+It has a copy of its own, `~/sonic-mister-us`. The card's `disc/` then takes the
+files `make` extracted into `disc_usa/`: a `play` of one region refuses
+another's disc. Texts start in English, and `SA_LANGUAGE` names another by
+number, from 0, Japanese, to 5, Italian.
+
+The US game keeps its progress in a file of its own on the memory card,
+`SONICADV_INT`, and leaves the Japanese game's `SONICADV_SYS` as it is. So
+one `card.bin` serves both, and neither shows the other's progress. Delete
+`save/textures.txt` when the disc changes: it lists the old one's textures,
+and the next start makes it again.
 
 ## Installing and playing
 

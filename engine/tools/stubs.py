@@ -21,7 +21,9 @@ engine/native/stubs.txt allows each such name. A row is
 
 HOST is linux, windows, psp or ps2, the host whose objects need the name, or *
 for all. A psp row speaks for the PS2 too, whose objects are the PSP's with
-its own; psp-alone speaks for the PSP and not the PS2. REASON says what the name is on the console, what of the game needs
+its own; psp-alone speaks for the PSP and not the PS2. Each takes :japan or
+:later after it where only Japan's release needs the name, or only the
+releases after it. REASON says what the name is on the console, what of the game needs
 it, and what the game makes of the stub. KIND is what stubs.py writes, and
 whether the PC needs more:
 
@@ -73,6 +75,7 @@ import re
 import subprocess
 import sys
 from collections import namedtuple
+from itertools import product
 from pathlib import Path
 
 from coff import calls
@@ -81,6 +84,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
 from config import Config, imports  # noqa: E402
 from images import FIRST, home, images  # noqa: E402
 from memory import LOADER_H, WORK, contract, macros, physical  # noqa: E402
+from regions import number  # noqa: E402
 from tables import NAME, named  # noqa: E402
 from tables import rows as table_rows  # noqa: E402
 from tool import fail  # noqa: E402
@@ -95,11 +99,17 @@ HOSTS = ('linux', 'windows', 'psp', 'ps2', 'arm32')
 EVERY = '*'
 # the PSP's alone, where a psp row would speak for the PS2 too
 PSP_ALONE = 'psp-alone'
+# the releases a row speaks for, as it names them, by whether they come after
+# Japan's, and whether the build's does
+RELEASES = {'': (False, True), 'japan': (False,), 'later': (True,)}
+LATER = number() > 0
 # a row's kind and host, and its path:line
 Row = namedtuple('Row', 'kind host where')
 # the host's C library, whose definitions the slice links to by name
-LIBC = '/lib/x86_64-linux-gnu/libc.so.6'
-LIBM = '/lib/x86_64-linux-gnu/libm.so.6'
+# Debian's directory for the host's libraries, or the one Fedora and others take
+LIBRARIES = next((at for at in ('/lib/x86_64-linux-gnu', '/lib64') if Path(at, 'libc.so.6').exists()), '/lib64')
+LIBC = f'{LIBRARIES}/libc.so.6'
+LIBM = f'{LIBRARIES}/libm.so.6'
 # the host's functions whose addresses the slice's assembly reads and no
 # object calls
 HOST_ADDRESSED = {'atan2', 'cos'}
@@ -134,15 +144,18 @@ def rows(path, host):
         name, kind, given = fields[:3]
         if kind not in KINDS:
             fail(f'{where}: {kind}: not a kind, one of {", ".join(KINDS)}')
+        given, _, release = given.partition(':')
         if given != EVERY and given != PSP_ALONE and given not in HOSTS:
             fail(f'{where}: {given}: not a host, {EVERY}, {PSP_ALONE} or one of {", ".join(HOSTS)}')
+        if release not in RELEASES:
+            fail(f'{where}: {release}: not a release, japan or later')
         speaks = (HOSTS if given == EVERY else ('psp', 'ps2') if given == 'psp'
                   else ('psp',) if given == PSP_ALONE else (given,))
-        for other in speaks:
+        for other in product(speaks, RELEASES[release]):
             if (name, other) in seen:
                 fail(f'{where}: {name} has a row already, at {seen[name, other]}')
             seen[name, other] = where
-        if host in speaks:
+        if host in speaks and LATER in RELEASES[release]:
             found[name] = Row(kind, given, where)
     return found
 

@@ -110,13 +110,16 @@ engine-save: build/engine/tests/save
 # reaches. The link takes each name it lacks at 0, as owner.mk's link of
 # Kamui's frame does, so the test runs where that one does, on x86-64
 # Linux. texture.c includes a header for each of those tables, so each
-# object's .d file keeps its headers
+# object's .d file keeps its headers. Outside Japan its text table comes from
+# make's stub, written without the disc
 ifeq ($(HOST),Linux x86_64)
 TEXTURE_TESTED := engine/tests/texture.c src/system/texture.c
 TEXTURE_OBJ := $(TEXTURE_TESTED:%.c=build/engine/tests/texture-obj/%.o)
-$(TEXTURE_OBJ): build/engine/tests/texture-obj/%.o: %.c engine/engine.mk $(ENGINE_CC)
+TEXTURE_STUBS := $(filter build/stub/src/system/texture/%,$(STUB_INC_FILES))
+$(TEXTURE_OBJ): build/engine/tests/texture-obj/%.o: %.c engine/engine.mk $(ENGINE_CC) $(TEXTURE_STUBS)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(CC) -std=gnu17 -Wall -Wextra -Werror -Wno-unused-variable -fno-pie -DNONMATCHING $(REGION_CPP) -Isrc -Imodules \
+	$(Q)$(CC) -std=gnu17 -Wall -Wextra -Werror -Wno-unused-variable -Wno-sign-compare -fno-pie -DNONMATCHING $(REGION_CPP) -Isrc -Imodules \
+		-Ibuild/stub/src \
 		-idirafter sdk/include -MD -MP -MF $(@:.o=.d) -c -o $@ $<
 -include $(TEXTURE_OBJ:.o=.d)
 build/engine/tests/texture: $(TEXTURE_OBJ)
@@ -166,7 +169,7 @@ $(call record,$(ENGINE_CLANG),$(NATIVE_CC) $(shell $(NATIVE_CC) --version 2> /de
 # pointer and a word, its positional initializers, and a local only the
 # Dreamcast uses. tests/test_present.py compiles the test by the same flags
 # for make test, with zero bodies of its own
-PRESENT_FADE_STUBS := $(filter build/stub/src/draw/fade/%,$(ZERO_INC_FILES))
+PRESENT_FADE_STUBS := $(filter build/stub/src/draw/fade/%,$(STUB_INC_FILES))
 build/engine/tests/present: engine/tests/present.c src/system/present.c src/system/port.h src/draw/fade.c \
 		$(PRESENT_FADE_STUBS) $(NATIVE_PRELUDE) engine/engine.mk $(ENGINE_CLANG)
 	$(Q)mkdir -p $(@D)
