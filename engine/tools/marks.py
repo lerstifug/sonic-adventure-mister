@@ -121,6 +121,16 @@ SITES = {
     'src/player/e102_shot.c': [
         ('shot->player != NULL ? shot->player :', 'shot->player != NULL ? (struct task_work *)shot->player :'),
     ],
+    'src/player/player.c': [
+        ('anim->state == PLAYER_ANIM_BLENDING ? anim->blend\n',
+         'anim->state == PLAYER_ANIM_BLENDING ? (NJS_ACTION *)anim->blend\n'),
+    ],
+    # the room the spans tests leave a point, which both sides take, calls
+    # SH4ZAM's fabsf, and a host has no SH4ZAM
+    'src/collision/polygon.c': [
+        ('    (((width_x) + (width_z) + shz_fabsf((pos)->x) + shz_fabsf((pos)->z)) *     \\\n',
+         '    (((width_x) + (width_z) + njAbs((pos)->x) + njAbs((pos)->z)) * \\\n'),
+    ],
     # a repair's INFINITY, which make dc's finds through mathf.h's SH4ZAM
     'src/path/path.c': [('best = INFINITY;', 'best = __builtin_inff();')],
     # the vsync is the host's call: each wait runs one until it's over
