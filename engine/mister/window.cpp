@@ -362,6 +362,10 @@ bool window_pump(Window *window)
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_QUIT) {
             quit = true;
+        } else if (event.type == SDL_CONTROLLERDEVICEADDED &&
+                   !SDL_JoystickIsVirtual(event.cdevice.which)) {
+            /* a pad that SDL found by itself comes from the core too */
+            continue;
         } else if (event.type == SDL_CONTROLLERDEVICEADDED ||
                    event.type == SDL_CONTROLLERDEVICEREMOVED) {
             input_event(window->input, event);

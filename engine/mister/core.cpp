@@ -241,16 +241,32 @@ bool event(Event &out)
     if (count == events_read) {
         return false;
     }
+    /* a core loaded anew counts from 0, and the count in memory is the one
+     * before's until its first event */
+    if (static_cast<int32_t>(count - events_read) < 0) {
+        events_read = 0;
+    }
     /* the ring keeps the last of them */
     if (count - events_read > EVENT_SLOTS) {
         events_read = count - EVENT_SLOTS;
     }
-    const uint32_t slot = EVENT_RING + events_read % EVENT_SLOTS * 8;
-    const uint32_t data = load(slot), head = load(slot + 4);
+    uint32_t data = 0, head = 0;
 
-    /* its number shows once the entry is in memory */
-    if (head >> 16 != (events_read & 0xffffU)) {
-        return false;
+    for (;;) {
+        const uint32_t slot = EVENT_RING + events_read % EVENT_SLOTS * 8;
+
+        data = load(slot);
+        head = load(slot + 4);
+        const auto ahead = static_cast<int16_t>((head >> 16) - events_read);
+
+        if (ahead == 0) {
+            break;
+        }
+        /* its number shows once the entry is in memory. one that went by
+         * has a later number */
+        if (ahead < 0 || ++events_read == count) {
+            return false;
+        }
     }
     events_read++;
     out.type = head >> 12 & 15U;
