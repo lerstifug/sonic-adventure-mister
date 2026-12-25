@@ -157,6 +157,12 @@ The game keeps its own 59.94 Hz clock, which nothing ties to the screen's
 refresh. In some runs a picture now and then stays up for three refreshes and
 the next for one, where each should have two.
 
+The d-pad steers, and the right stick looks round, where the Dreamcast's d-pad
+did. `input.cpp` gives the right stick as a second d-pad's buttons, which no
+menu reads, and `native_look` in `engine/native/prelude.h` says which
+directions look. `marks.py` writes it into the first-person view, the kart's
+cameras, the garden's zoom and the Egg Carrier over Red Mountain.
+
 MiSTer gives a pad its player number at its first button press, so a stick
 does nothing before that.
 

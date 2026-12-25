@@ -27,13 +27,14 @@ struct Input;
  *   rumble F          a pad shakes at F of its strength, from 0 to 1. at 0
  *                     input_rumble answers SA_EMPTY
  *
- * TARGET is the pad's a, b, c, x, y, z, start, up, down, left, right, l or
- * r, or a gamepad stick's axis, x1, y1, x2 or y2. an axis bound to a button
- * holds it past half its reach. a key or button bound to a trigger holds it
- * full. a held direction also pushes the left stick full its way, as play
- * steers by the stick. a target's first key line drops its default keys,
- * and its first pad line drops its default gamepad inputs. a line with no
- * NAME only drops them. # begins a comment. it returns null, with why, at
+ * TARGET is the pad's a, b, c, x, y, z, start, up, down, left, right, l or r,
+ * or a gamepad stick's axis, x1, y1, x2 or y2. an axis bound to a button holds
+ * it past half its reach. a key or button bound to a trigger holds it full. a
+ * held direction also pushes the left stick full its way, as play steers by
+ * the stick. x2 and y2, past half their reach, hold the second d-pad's
+ * directions, which look round. a target's first key line drops its default
+ * keys, and its first pad line drops its default gamepad inputs. a line with
+ * no NAME only drops them. # begins a comment. it returns null, with why, at
  * the first line it can't take */
 Input *input_open(const char *settings, std::string &why);
 void input_close(Input *input);

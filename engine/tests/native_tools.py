@@ -1138,6 +1138,33 @@ class Marks(unittest.TestCase):
         self.assertEqual(text.count('    native_land_released();\n    world_release_act(world_stage, world_act);\n'), 2)
         self.assertEqual(text.count('native_land_released('), 2)
 
+    def test_the_second_stick_looks_and_the_d_pad_that_steers_does_not(self):
+        up, down, left, right = 0x10, 0x20, 0x40, 0x80
+        cases = [
+            # the second d-pad's bits look, wherever the first stick is, and no other button does
+            ((up << 8 | right << 8, 0, 0), up | right), ((left << 8, 127, 0), left), ((0x4 | 0x8 | 0x30000, 0, 0), 0),
+            # a d-pad that pushed the stick its way steers, and one apart from the stick looks
+            ((up, 0, -128), 0), ((down, 0, 127), 0), ((left, -128, 0), 0), ((right, 127, 0), 0),
+            ((up | left, -128, -128), 0), ((up, 0, 0), up), ((up, -128, 0), up), ((right, 60, 0), right),
+        ]
+        checks = ''.join(f'    if (native_look({b}U, {x}, {y}) != {want}U) {{ return {n + 1}; }}\n'
+                         for n, ((b, x, y), want) in enumerate(cases))
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'l.c').write_text(f'int main(void)\n{{\n{checks}    return 0;\n}}\n')
+            subprocess.run([os.environ.get('CC', 'cc'), '-std=gnu17', '-w', '-include',
+                            str(ROOT / 'engine/native/prelude.h'),
+                            '-o', f'{d}/run', f'{d}/l.c'], check=True)
+            self.assertEqual(subprocess.run([f'{d}/run']).returncode, 0)
+
+    def test_the_first_person_view_the_kart_the_garden_and_the_carrier_look_by_the_second_stick(self):
+        for path, held in (('src/camera/camera.c', 1), ('src/camera/modes.c', 6), ('modules/al_main/camera.c', 2),
+                           ('modules/stg05/mountain.c', 2)):
+            text = marks.text_of(ROOT / path)
+            for old, new, *_ in marks.SITES[path]:
+                self.assertEqual(text.count(old), 1, (path, old))
+                text = text.replace(old, new)
+            self.assertEqual(text.count('native_look('), held, path)
+
     def test_a_member_is_marked_and_its_comment_is_not(self):
         text = 'struct over {\n    struct task *owner; /* the *owner, */\n    /* a *comment, */\n    int n;\n};\n'
         self.assertEqual(marks.mark(text, {'over'}),

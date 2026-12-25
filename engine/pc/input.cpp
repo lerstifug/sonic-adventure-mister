@@ -23,6 +23,12 @@ enum {
     PAD_Z = 1 << 8,
     PAD_Y = 1 << 9,
     PAD_X = 1 << 10,
+    /* the second d-pad, which no Dreamcast pad has. the native game looks
+     * round by it (prelude.h's native_look), and no menu reads it */
+    PAD_UP2 = 1 << 12,
+    PAD_DOWN2 = 1 << 13,
+    PAD_LEFT2 = 1 << 14,
+    PAD_RIGHT2 = 1 << 15,
     PAD_TR = 1 << 16,
     PAD_TL = 1 << 17
 };
@@ -93,6 +99,8 @@ const Binding DEFAULTS[] = {{UP, KEY, SDL_SCANCODE_UP},
 constexpr int32_t REACH = 32767;
 /* Shinobi's peripheral server presses L or R from 128 of a trigger's 255 */
 constexpr uint32_t TRIGGER_PRESSED = 128;
+/* the second stick presses the second d-pad past half its 128 */
+constexpr int32_t STICK_PRESSED = 64;
 
 } // namespace
 
@@ -449,6 +457,10 @@ sa_result input_pad(Input *input, uint32_t port, const bool *keys, bool alt,
     if (held & (PAD_UP | PAD_DOWN)) {
         pad.y1 = held & PAD_UP ? -128 : 127;
     }
+    held |= pad.x2 < -STICK_PRESSED ? PAD_LEFT2 : 0;
+    held |= pad.x2 > STICK_PRESSED ? PAD_RIGHT2 : 0;
+    held |= pad.y2 < -STICK_PRESSED ? PAD_UP2 : 0;
+    held |= pad.y2 > STICK_PRESSED ? PAD_DOWN2 : 0;
     pad.l = static_cast<uint16_t>(trigger[0]);
     pad.r = static_cast<uint16_t>(trigger[1]);
     held |= trigger[0] >= TRIGGER_PRESSED ? PAD_TL : 0;

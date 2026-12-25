@@ -123,6 +123,13 @@ TYPEDEF = re.compile(r'(typedef struct\s*\w*\s*\{)((?:(?!\n\}).)*?)(\n\}\s*(\w+)
 # whether the build's release comes after Japan's, whose sources hold other
 # lines at some sites. the tables below give those sites by it
 LATER = number() > 0
+
+
+def look(pad, buttons):
+    """the directions of a pad record's buttons, on or press, that look round"""
+    return f'native_look({pad}{buttons}, {pad}x1, {pad}y1)'
+
+
 SITES = {
     # clang's backend can't select a conditional that mixes the widths
     'src/player/e102_shot.c': [
@@ -236,6 +243,25 @@ SITES = {
          '        stage_run_step();\n        native_hook_stage_step();\n#ifdef NONMATCHING\n        present_step();\n',
          2),
     ],
+    # a host's d-pad steers, and its second stick looks round, which the
+    # console's d-pad does. prelude.h's native_look says which directions look
+    'src/camera/camera.c': [
+        ('if (!(pad_records[0].on & SURVEY_START)) {', f'if (!({look("pad_records[0].", "on")} & SURVEY_START)) {{'),
+    ],
+    'src/camera/modes.c': [
+        *((f'(per_info[0]->on & PDD_DGT_{key})', f'({look("per_info[0]->", "on")} & PDD_DGT_{key})')
+          for key in ('KU', 'KD', 'KL', 'KR')),
+        # the kart's cameras
+        *((f'(per_info[0]->press & PDD_DGT_{key}) {{\n            camera_state->view{step};',
+           f'({look("per_info[0]->", "press")} & PDD_DGT_{key}) {{\n            camera_state->view{step};')
+          for key, step in (('KU', '++'), ('KD', '--'))),
+    ],
+    'modules/al_main/camera.c': [
+        (f'(pad_records[0].press & PDD_DGT_{key})', f'({look("pad_records[0].", "press")} & PDD_DGT_{key})')
+        for key in ('KU', 'KD')],
+    'modules/stg05/mountain.c': [
+        (f'(pad_records[0].on & PDD_DGT_{key})', f'({look("pad_records[0].", "on")} & PDD_DGT_{key})')
+        for key in ('KL', 'KR')],
     # texture_load_pvm writes each texture's address into its texlist's
     # names, and sprite_bind each frame's texture into its frames, which the
     # console doesn't keep from a write and a host's read-only data does

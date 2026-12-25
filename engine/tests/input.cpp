@@ -25,7 +25,7 @@ namespace {
 constexpr uint32_t PAD_B = 1 << 1, PAD_A = 1 << 2, PAD_START = 1 << 3,
                    PAD_UP = 1 << 4, PAD_DOWN = 1 << 5, PAD_LEFT = 1 << 6,
                    PAD_RIGHT = 1 << 7, PAD_Y = 1 << 9, PAD_X = 1 << 10,
-                   PAD_TR = 1 << 16, PAD_TL = 1 << 17;
+                   PAD_UP2 = 1 << 12, PAD_DOWN2 = 1 << 13, PAD_TR = 1 << 16, PAD_TL = 1 << 17;
 constexpr uint32_t PDD_PORT_A1 = 1, PDD_PORT_A2 = 2;
 /* PDS_VIBPARAM's flags */
 constexpr uint8_t CONTINUOUS = 1 << 0, CONVERGENCE = 1 << 7;
@@ -265,8 +265,14 @@ int check()
                                    reach);
         sa_pad pushed = sample();
 
+        /* the second stick holds the second d-pad past half its reach, and
+         * neither the first d-pad nor the first stick */
+        uint32_t looks = reach == 32767    ? PAD_DOWN2
+                         : reach == -32768 ? PAD_UP2
+                                           : 0;
+
         if (pushed.x1 != reach / 256 || pushed.y2 != reach / 256 ||
-            pushed.y1 != 0 || pushed.on != 0) {
+            pushed.y1 != 0 || pushed.on != looks) {
             return 9;
         }
     }

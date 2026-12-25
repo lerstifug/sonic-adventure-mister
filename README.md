@@ -50,7 +50,18 @@ Emerald Coast and Sky Deck, one of the heaviest stages, hold 30 fps. An earlier 
 2. Copy the game, your disc's files, the SDK's launcher and SDL2, and the core to the SD card, [as the guide lays them out](engine/mister/BUILDING.md#installing-and-playing).
 3. Pick **Sonic_Adventure_VR2** in MiSTer's Scripts menu. It adds nothing to MiSTer's startup.
 
-Hold **Select + Start** for a moment to quit to MiSTer's menu.
+### Playing
+
+| Control | Does |
+|---|---|
+| Left stick or D-pad | Moves the player and the menus |
+| Right stick | Looks around in first person while you stand still |
+| Face buttons | A, B, X and Y, as on the Dreamcast |
+| L and R | Turn the camera |
+| Start | Pauses |
+| Select + Start, held | Quits to MiSTer's menu |
+
+The Dreamcast looked around by the D-pad. Here the right stick does everything the D-pad did besides menus: it also switches the camera in Twinkle Circuit and zooms in the Chao gardens. It never moves the player or a menu.
 
 A build accepts only its own region's disc. The Japanese and US games keep separate progress, even on the same memory card file.
 

@@ -91,5 +91,20 @@ void native_hook_heap_free(void *memory);
 void native_hook_texture_load(const char *name);
 void native_hook_music_request(int music);
 void native_hook_voice_request(int voice);
+/* the directions that look round, in PDD_DGT_KU's bits and the three after
+ * it: the first-person view, the kart's cameras, the garden's zoom and the
+ * Egg Carrier over Red Mountain. marks.py has those read buttons, a pad's on
+ * or press, through it. the console takes the d-pad's for them. a host's
+ * d-pad steers instead, by pushing the stick at x1 and y1 full its way
+ * (engine/pc/input.h), and its second stick looks, by the second d-pad's
+ * bits, 8 past the first's. a direction the stick isn't full in is a pad
+ * record's with a d-pad apart from the stick, as a demo's is, and looks */
+static inline unsigned int native_look(unsigned int buttons, int x1, int y1)
+{
+    unsigned int steers = (y1 <= -128 ? 0x10U : 0U) | (y1 >= 127 ? 0x20U : 0U) |
+                          (x1 <= -128 ? 0x40U : 0U) | (x1 >= 127 ? 0x80U : 0U);
+
+    return (buttons >> 8 & 0xf0U) | (buttons & 0xf0U & ~steers);
+}
 
 #endif
