@@ -51,9 +51,8 @@ float Raster::reach() const
 }
 
 #ifdef SA_GL1
-bool Raster::sorts() const
+void Raster::indices(const std::vector<uint32_t> &)
 {
-    return false;
 }
 #endif
 

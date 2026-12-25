@@ -84,14 +84,22 @@ is not:
 - **The fog table** goes as linear fog where it is a line, as in each stage
   looked at. Else each corner has a fog coordinate, which Pinedra's driver
   takes its slow way.
-- **Blending triangles** are ordered by Pinedra's driver
-  (`GL_PND_ordered_translucency`), which costs it much (see Speed). On a PC the
-  scene sorts them.
+- **Triangles are indexed**, with their corners shared, as Pinedra's driver
+  works on each corner once. A draw's corners lie side by side, since the driver
+  copies all from a draw's first to its last.
+- **Blending triangles** are sorted by the scene, from the farthest. A change
+  of state costs the driver far more than a triangle, so a triangle then joins
+  an earlier group of its state where nothing between them covers a pixel it
+  does (`Scene::join`). The picture is the sorted one, in 155 groups in place of
+  1,300 in Emerald Coast. Sorting whole draws was 3 ms faster, but in stage
+  5 it lost an item's picture in its balloon.
+- **A mesh off the screen** is left out, by the ball around it.
 
 A PC checks it without a MiSTer: linked in the x86-64 game in place of the
 Vulkan raster, it draws off the screen through EGL. Over stages 1, 2, 5 and 6
-its pictures lie 0.3 to 0.5 of 255 from the Vulkan raster's on average, with
-the triangles sorted alike.
+its pictures lie 0.2 to 0.4 of 255 from the Vulkan raster's on average, whose
+blending is sorted at each pixel. In stage 5, 0.06% of pixels differ by more
+than 48, as they do where the Vulkan raster sorts by triangle.
 
 `make ARM32_RASTER=none pc` builds with `raster_none.cpp`, which draws nothing.
 
@@ -105,17 +113,20 @@ On the MiSTer at its menu, on 2026-12-24, a game frame's CPU time over vsyncs
 | Emerald Coast, act 1 | 6 ms | not measured | 23 ms |
 | Sky Deck, act 3 | 10 ms | 20 ms | 39 ms |
 
-With Pinedra drawing, a picture's median over the last 120 of a headless run
-of 1500 and of 1300 vsyncs, each cut off by a time limit before its end:
+With Pinedra drawing, on 2026-12-25, a picture's median over the last 150 of a
+headless run of 1500 vsyncs with no input:
 
-| | A picture | The driver's thread | The GPU |
-|---|---|---|---|
-| Emerald Coast, act 1 | 54 ms | 48 ms | 11 ms |
-| Sky Deck, act 3 | 95 ms | 85 ms | 18 ms |
+| | A picture | The driver's thread | The GPU | Before |
+|---|---|---|---|---|
+| Emerald Coast, act 1 | 32 ms | 19 ms | 12 ms | 54 ms |
+| Sky Deck, act 3 | 51 ms | 25 ms | 17 ms | 95 ms |
 
-The driver's thread is the limit, not the GPU. In Emerald Coast it orders 2,200
-blending triangles a picture in 1,300 parts, and works on each corner of the
-unindexed triangles the raster gives it.
+"Before" is the raster's first version. It gave the driver unindexed triangles
+and had it order the blending ones (`GL_PND_ordered_translucency`), 2,200 in
+1,300 parts in Emerald Coast.
+
+The game's thread is the limit now: the game, the scene and the raster's own
+work, on one core. The worst pictures took 71 and 93 ms.
 
 The first build took 30 and 48 ms with the engine. FIPR and FTRV then went by
 the FPU's doubles (`engine/numeric/fast.c`), each draw compared only the

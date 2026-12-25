@@ -1,16 +1,15 @@
 /* the raster of raster.h over OpenGL 1.4's fixed functions, for Pinedra's GPU
  * on the MiSTer. any host's OpenGL draws it too, so its pictures are held to
- * the Vulkan raster's on a PC. Pinedra's driver orders the triangles that
- * blend far to near (GL_PND_ordered_translucency), near what the PowerVR's
- * autosort does a pixel. another driver blends them in the order they come,
- * so there the backend has the scene sort them.
+ * the Vulkan raster's on a PC. the batches that blend do so in the order they
+ * come, as the scene sorts them. Pinedra's driver can order triangles itself
+ * (GL_PND_ordered_translucency), at far more than the scene's sort costs.
  *
  * a pixel of the PowerVR is texel * base + offset, then fog. OpenGL 1.4 has
  * the texel, the base and the fog. the offset goes:
  * - by the second texture unit where a batch's offsets are of one tint or two,
- *   brighter and darker, as one or two lights' highlights are. the unit's texture has a row for
- *   each tint, from black to its brightest, and a corner's coordinates pick
- *   from it
+ *   brighter and darker, as one or two lights' highlights are. the unit's
+ *   texture has a row for each tint, from black to its brightest, and a
+ *   corner's coordinates pick from it
  * - by a second draw that adds it, where they are not
  *
  * the fog table goes as OpenGL's linear fog where the table is one, which
@@ -181,18 +180,37 @@ struct Raster::Impl {
     bool readback = false;
     bool vsync = true;
     bool wide = false;
-    bool orders = false; /* the driver orders what blends */
     std::string broken;
     std::string device;
     std::vector<Frame> frames;
     std::vector<Texture> textures;
     std::vector<uint32_t> free;
     uint32_t ramp = 0;
-    /* the ramp's pairs of tints by their first row, and whether its texture holds them all */
+    /* the ramp's pairs of tints by their first row, and whether its texture
+     * holds them all */
     std::unordered_map<uint64_t, uint32_t> tints;
     std::vector<uint8_t> ramps;
     bool ramps_held = false;
+    const std::vector<uint32_t> *given = nullptr; /* the scene's indices */
+    /* the picture's vertices as own runs draw them, at the same indices, then
+     * copies for OVER runs. it keeps its room, and holds stale corners where
+     * no own run draws */
     std::vector<Corner> corners;
+    std::vector<uint32_t> extra; /* OVER runs' indices, after the scene's */
+    /* the batch each vertex was last listed for, and one batch's vertices */
+    std::vector<uint32_t> listed;
+    std::vector<uint32_t> points;
+    uint32_t batches = 0, used = 0;
+    /* a batch's offsets, each once or a few times, by a hash: a mesh's come
+     * from few palette entries, and telling a tint divides, which the ARM
+     * does slowly. batch is the one that a slot holds an offset of */
+    static constexpr uint32_t SHADES = 256;
+    struct Shade {
+        uint32_t color = 0;
+        uint32_t batch = 0;
+        bool second = false;
+    } shades[SHADES];
+    std::vector<uint32_t> colors;
     std::vector<Run> runs;
     std::vector<Run> over; /* opaque runs' second draws, not yet added */
     std::vector<uint32_t> groups; /* each group's first run */
@@ -206,10 +224,9 @@ struct Raster::Impl {
     void take(const PictureUniform &picture, const Vertex *vertices,
               const Batch &batch);
     void add(const Run &run);
-    uint32_t tint_of(const Vertex *from, uint32_t count, uint32_t pair[2]);
+    uint32_t tint_of(const Vertex *vertices, uint32_t pair[2]);
     void sampled(uint32_t index, uint32_t sample);
-    void draw(const PictureUniform &picture, const Vertex *vertices,
-              bool sorted);
+    void draw(const PictureUniform &picture, const Vertex *vertices);
 };
 
 /* the straight line the fog table makes over view z, if it makes one: its
@@ -375,22 +392,30 @@ int off_tint(uint32_t c, uint32_t tint)
 
 } // namespace
 
-/* the first of the ramp's two rows for count corners' offsets, or LAST where
+/* the first of the ramp's two rows for the points' offsets, or LAST where
  * they are of more tints, or no rows are left. two lights give a batch two
  * tints. they lie in rows side by side, so a triangle between them blends one
  * into the other. pair gets the two */
-uint32_t Raster::Impl::tint_of(const Vertex *from, uint32_t count,
-                               uint32_t pair[2])
+uint32_t Raster::Impl::tint_of(const Vertex *vertices, uint32_t pair[2])
 {
     constexpr int MOST_OFF = 6;
 
+    colors.clear();
+    for (uint32_t i : points) {
+        const uint32_t c = vertices[i].offset & 0xffffffU;
+        Shade &s = shades[c * 0x9e3779b1U >> 24];
+
+        if (c != 0 && (s.color != c || s.batch != batches)) {
+            s.color = c;
+            s.batch = batches;
+            colors.push_back(c);
+        }
+    }
     pair[0] = pair[1] = 0;
     for (int row = 0; row < 2; row++) {
         uint32_t best = 0;
 
-        for (uint32_t i = 0; i < count; i++) {
-            uint32_t c = from[i].offset & 0xffffffU;
-
+        for (uint32_t c : colors) {
             if (most_of(c) > most_of(best) &&
                 (row == 0 || off_tint(c, pair[0]) > MOST_OFF)) {
                 best = c;
@@ -401,14 +426,23 @@ uint32_t Raster::Impl::tint_of(const Vertex *from, uint32_t count,
             break;
         }
     }
-    for (uint32_t i = 0; i < count && pair[1] != pair[0]; i++) {
-        if (off_tint(from[i].offset, pair[0]) > MOST_OFF &&
-            off_tint(from[i].offset, pair[1]) > MOST_OFF) {
-            return LAST;
-        }
-    }
     if (pair[0] > pair[1]) {
         std::swap(pair[0], pair[1]);
+    }
+    for (uint32_t c : colors) {
+        Shade &s = shades[c * 0x9e3779b1U >> 24];
+
+        s.color = c;
+        s.second = false;
+        if (pair[1] != pair[0]) {
+            const int off = off_tint(c, pair[0]);
+            const int off_second = off_tint(c, pair[1]);
+
+            if (off > MOST_OFF && off_second > MOST_OFF) {
+                return LAST;
+            }
+            s.second = off_second < off;
+        }
     }
     const uint64_t key = static_cast<uint64_t>(pair[1]) << 32 | pair[0];
     auto found = tints.find(key);
@@ -441,7 +475,7 @@ uint32_t Raster::Impl::tint_of(const Vertex *from, uint32_t count,
 void Raster::Impl::take(const PictureUniform &picture, const Vertex *vertices,
                         const Batch &batch)
 {
-    const Vertex *from = &vertices[batch.first];
+    const uint32_t *at = &(*given)[batch.first];
     const uint32_t flags = batch.state.flags;
     const uint32_t mode = fog_mode(flags);
     const bool screen = (flags & BATCH_SCREEN) != 0;
@@ -460,7 +494,7 @@ void Raster::Impl::take(const PictureUniform &picture, const Vertex *vertices,
                        BATCH_SCREEN | BATCH_NEAR;
     if ((textured && (flags & BATCH_OFFSET)) || mode == SA_FOG_VERTEX) {
         for (uint32_t i = 0; i < batch.count; i++) {
-            any |= from[i].offset;
+            any |= vertices[at[i]].offset;
         }
     }
     if (mode == SA_FOG_TABLE && !line_none) {
@@ -472,8 +506,18 @@ void Raster::Impl::take(const PictureUniform &picture, const Vertex *vertices,
         textured && (flags & BATCH_OFFSET) && (any & 0xffffffU) != 0;
     const bool filled = mode == SA_FOG_TABLE2; /* the fog's color alone */
 
+    if (offset || screen || filled || run.fog == CORNER_FOG) {
+        points.clear();
+        batches++;
+        for (uint32_t i = 0; i < batch.count; i++) {
+            if (listed[at[i]] != batches) {
+                listed[at[i]] = batches;
+                points.push_back(at[i]);
+            }
+        }
+    }
     if (offset && !filled) {
-        tint = tint_of(from, batch.count, pair);
+        tint = tint_of(vertices, pair);
         run.offset = tint != LAST ? RAMP : NO_OFFSET;
     }
     if (filled) {
@@ -482,25 +526,27 @@ void Raster::Impl::take(const PictureUniform &picture, const Vertex *vertices,
     const bool twice = offset && !filled && tint == LAST;
 
     run.own = screen || run.offset == RAMP || run.fog == CORNER_FOG || filled;
+    run.first = batch.first;
     if (!run.own) {
-        run.first = batch.first;
         add(run);
         if (!twice) {
             return;
         }
     }
-    auto first = static_cast<uint32_t>(corners.size());
-
-    corners.resize(first + batch.count);
     uint32_t fill = 0;
 
     for (int i = 0; i < 3; i++) {
         fill |= static_cast<uint32_t>(picture.fog_color[i] * 255.0F + 0.5F)
                 << (8 * i);
     }
-    for (uint32_t i = 0; i < batch.count; i++) {
-        const Vertex &v = from[i];
-        Corner &c = corners[first + i];
+    bool blacks = false;
+    const float rows[2] = {
+        (static_cast<float>(tint) + 0.5F) / static_cast<float>(TINTS),
+        (static_cast<float>(tint) + 1.5F) / static_cast<float>(TINTS)};
+
+    for (uint32_t i : points) {
+        const Vertex &v = vertices[i];
+        Corner &c = corners[i];
         float z = v.at[2];
 
         memcpy(c.at, v.at, sizeof c.at);
@@ -516,18 +562,18 @@ void Raster::Impl::take(const PictureUniform &picture, const Vertex *vertices,
         c.uv[1] = v.uv[1];
         c.base = v.base;
         if (run.offset == RAMP) {
-            /* a black corner is of any tint, so it takes its triangle's */
-            uint32_t color = v.offset & 0xffffffU;
+            const uint32_t color = v.offset & 0xffffffU;
+            const Shade &s = shades[color * 0x9e3779b1U >> 24];
+            const bool second =
+                pair[0] != pair[1] && color != 0 &&
+                (s.color == color ? s.second
+                                  : off_tint(color, pair[1]) <
+                                        off_tint(color, pair[0]));
 
-            for (uint32_t k = i - i % 3; color == 0 && k < i - i % 3 + 3; k++) {
-                color = from[k].offset & 0xffffffU;
-            }
-            const bool second = color != 0 && off_tint(color, pair[1]) <
-                                                  off_tint(color, pair[0]);
-
-            c.ramp[0] = (static_cast<float>(most_of(v.offset)) + 0.5F) / 256.0F;
-            c.ramp[1] = (static_cast<float>(tint + (second ? 1 : 0)) + 0.5F) /
-                        static_cast<float>(TINTS);
+            blacks = blacks || color == 0;
+            c.ramp[0] =
+                (static_cast<float>(most_of(v.offset)) + 0.5F) * (1.0F / 256);
+            c.ramp[1] = second ? rows[1] : rows[0];
         }
         c.fog = 0.0F;
         if (mode == SA_FOG_VERTEX) {
@@ -539,25 +585,48 @@ void Raster::Impl::take(const PictureUniform &picture, const Vertex *vertices,
             c.base = fill | static_cast<uint32_t>(c.fog * 255.0F + 0.5F) << 24;
         }
     }
+    /* a black corner is of any tint, so it takes one of its triangles' */
+    for (uint32_t i = 0; blacks && pair[0] != pair[1] && i < batch.count;
+         i += 3) {
+        for (uint32_t k = i; k < i + 3; k++) {
+            if ((vertices[at[k]].offset & 0xffffffU) != 0) {
+                for (uint32_t j = i; j < i + 3; j++) {
+                    if ((vertices[at[j]].offset & 0xffffffU) == 0) {
+                        corners[at[j]].ramp[1] = corners[at[k]].ramp[1];
+                    }
+                }
+                break;
+            }
+        }
+    }
     if (run.own) {
-        run.first = first;
         add(run);
     }
     if (!twice) {
         return;
     }
     /* the offset over it, times what the blend times the color by */
-    if (run.own) {
-        first = static_cast<uint32_t>(corners.size());
-        corners.resize(first + batch.count);
-        std::copy_n(corners.begin() + run.first, batch.count,
-                    corners.begin() + first);
+    const uint32_t first = used;
+
+    used += static_cast<uint32_t>(points.size());
+    if (corners.size() < used) {
+        corners.resize(used);
     }
+    for (uint32_t i = 0; i < points.size(); i++) {
+        const Vertex &v = vertices[points[i]];
+        Corner &c = corners[first + i];
+
+        c = corners[points[i]];
+        c.base = (v.offset & 0xffffffU) | (v.base & 0xff000000U);
+        listed[points[i]] = first + i; /* till the next batch lists it */
+    }
+    run.first = static_cast<uint32_t>(given->size() + extra.size());
     for (uint32_t i = 0; i < batch.count; i++) {
-        corners[first + i].base =
-            (from[i].offset & 0xffffffU) | (from[i].base & 0xff000000U);
+        extra.push_back(listed[at[i]]);
     }
-    run.first = first;
+    for (uint32_t i : points) {
+        listed[i] = 0;
+    }
     run.own = true;
     run.offset = OVER;
     const bool opaque_under = settled(run.state);
@@ -699,8 +768,7 @@ void project(const PictureUniform &picture, bool screen, float near_z)
 
 } // namespace
 
-void Raster::Impl::draw(const PictureUniform &picture, const Vertex *vertices,
-                        bool sorted)
+void Raster::Impl::draw(const PictureUniform &picture, const Vertex *vertices)
 {
     static const float black[4] = {0.0F, 0.0F, 0.0F, 1.0F};
     /* z = 1 is nearer than any near_z under it */
@@ -710,7 +778,6 @@ void Raster::Impl::draw(const PictureUniform &picture, const Vertex *vertices,
              cull = LAST, fog = LAST, dark = LAST, ramped = LAST,
              textured = LAST, shaded = LAST, name = LAST, bias = LAST,
              own = LAST;
-    bool ordering = false;
 
     for (uint32_t group : groups) {
         const Run &b = runs[group];
@@ -720,11 +787,6 @@ void Raster::Impl::draw(const PictureUniform &picture, const Vertex *vertices,
             s.blend ? 64U | (s.src & 7U) | (s.dst & 7U) << 3 : 0U;
         const uint32_t texture = s.flags & BATCH_TEXTURE;
 
-        /* a run of blends in a row is one set, ordered as it ends */
-        if (sorted && ordering != (s.blend != 0)) {
-            ordering = s.blend != 0;
-            enable(gl1::ORDERED_TRANSLUCENCY, ordering);
-        }
         if (place != places) {
             const float clip = places & BATCH_NEAR ? near_z : 1.0F;
 
@@ -826,12 +888,15 @@ void Raster::Impl::draw(const PictureUniform &picture, const Vertex *vertices,
             gl1::ClientActiveTexture(gl1::TEXTURE0);
         }
         for (uint32_t i = group; i != LAST; i = runs[i].next) {
-            gl1::DrawArrays(gl1::TRIANGLES, static_cast<int>(runs[i].first),
-                            static_cast<int>(runs[i].count));
+            const auto &r = runs[i];
+            const uint32_t *from =
+                r.first < given->size()
+                    ? given->data() + r.first
+                    : extra.data() + (r.first - given->size());
+
+            gl1::DrawElements(gl1::TRIANGLES, static_cast<int>(r.count),
+                              gl1::UNSIGNED_INT, from);
         }
-    }
-    if (ordering) {
-        gl1::Disable(gl1::ORDERED_TRANSLUCENCY);
     }
     /* the arrays end with the picture, so no later call reads them */
     if (ramped == 1) {
@@ -873,9 +938,6 @@ bool Raster::open(const RasterOptions &options, std::string &why)
         return false;
     }
     r.device = reinterpret_cast<const char *>(gl1::GetString(gl1::RENDERER));
-    r.orders = strstr(reinterpret_cast<const char *>(
-                          gl1::GetString(gl1::EXTENSIONS)),
-                      "GL_PND_ordered_translucency") != nullptr;
     gl1::PixelStorei(gl1::UNPACK_ALIGNMENT, 1);
     gl1::PixelStorei(gl1::PACK_ALIGNMENT, 1);
     gl1::Fogi(gl1::FOG_MODE, static_cast<int>(gl1::LINEAR));
@@ -983,14 +1045,14 @@ float Raster::reach() const
     return 0.0F;
 }
 
-bool Raster::sorts() const
+void Raster::indices(const std::vector<uint32_t> &list)
 {
-    return impl_->orders;
+    impl_->given = &list;
 }
 
 bool Raster::submit(uint32_t frame, const PictureUniform &picture,
                     uint32_t clear, const std::vector<Vertex> &vertices,
-                    const std::vector<Batch> &batches, bool sorted,
+                    const std::vector<Batch> &batches, bool,
                     std::string &why,
                     const std::vector<float> *)
 {
@@ -999,7 +1061,18 @@ bool Raster::submit(uint32_t frame, const PictureUniform &picture,
     if (broken(why)) {
         return false;
     }
-    r.corners.clear();
+    if (r.given == nullptr) {
+        why = "the raster has no indices";
+        return false;
+    }
+    r.used = static_cast<uint32_t>(vertices.size());
+    if (r.corners.size() < r.used) {
+        r.corners.resize(r.used);
+    }
+    if (r.listed.size() < r.used) {
+        r.listed.resize(r.used);
+    }
+    r.extra.clear();
     r.runs.clear();
     r.groups.clear();
     r.opaque.clear();
@@ -1065,7 +1138,7 @@ bool Raster::submit(uint32_t frame, const PictureUniform &picture,
     gl1::ClearColor(part(16), part(8), part(0), part(24));
     gl1::Clear(gl1::COLOR_BUFFER_BIT | gl1::DEPTH_BUFFER_BIT);
     gl1::Enable(gl1::DEPTH_TEST);
-    r.draw(picture, vertices.data(), sorted && r.orders);
+    r.draw(picture, vertices.data());
 
     Frame &f = r.frames[frame];
 

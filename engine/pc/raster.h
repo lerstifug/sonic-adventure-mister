@@ -91,6 +91,8 @@ struct State {
     uint16_t place = 0;
 };
 
+/* under SA_GL1 a batch's first and count are of the picture's indices, three
+ * to a triangle, which name its vertices, so triangles share corners */
 struct Batch {
     State state;
     uint32_t first = 0;
@@ -157,9 +159,8 @@ public:
      * world space */
     float reach() const;
 #ifdef SA_GL1
-    /* whether submit takes sorted. Pinedra's driver orders blending triangles
-     * itself, and other drivers of OpenGL 1.4 draw them as they come */
-    bool sorts() const;
+    /* the indices the next submit's batches read */
+    void indices(const std::vector<uint32_t> &list);
 #endif
     /* draw the batches over clear, an ARGB color, on frame, and show the
      * picture in any window. it waits first for frame's last picture to

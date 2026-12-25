@@ -439,6 +439,9 @@ bool show(sa_engine &engine, uint32_t index)
         pc::PictureUniform uniform;
 
         b.scene.uniform(uniform);
+#ifdef SA_GL1
+        b.raster.indices(b.scene.indices());
+#endif
         if (!b.raster.submit(b.show_slot, uniform, b.scene.clear_color(),
                              b.scene.vertices(), b.scene.batches(),
                              b.scene.sorted(), why, &b.scene.places())) {
@@ -468,6 +471,9 @@ bool show(sa_engine &engine, uint32_t index)
         }
     }
     scene->uniform(made);
+#ifdef SA_GL1
+    b.raster.indices(scene->indices());
+#endif
     if (!b.raster.submit(room, made, scene->clear_color(), scene->vertices(),
                          scene->batches(), scene->sorted(), why,
                          &scene->places())) {
@@ -559,19 +565,14 @@ bool pvr_file(const void *data, uint32_t size, pc::Image &image)
  * it */
 /* the order the scene gives its blends in. a raster over OpenGL composes none
  * per pixel (engine/gles/raster.cpp, engine/mister/raster.cpp), so its scene
- * sorts the triangles, unless the raster has its driver order them */
-uint32_t blend_of(const sa_pc_options &options, const pc::Raster &raster)
+ * sorts the triangles, or under SA_GL1 sets of them */
+uint32_t blend_of(const sa_pc_options &options)
 {
-#if defined(SA_GL1)
-    if (options.blend == SA_PC_BLEND_PIXEL && !raster.sorts()) {
-        return SA_PC_BLEND_TRIANGLE;
-    }
-#elif defined(SA_GLES)
+#if defined(SA_GLES) || defined(SA_GL1)
     if (options.blend == SA_PC_BLEND_PIXEL) {
         return SA_PC_BLEND_TRIANGLE;
     }
 #endif
-    (void)raster;
     return options.blend;
 }
 
@@ -691,10 +692,10 @@ sa_result backend_create(sa_engine &engine)
 #ifndef SA_SMALL
     /* the PSP's adapter draws as the game calls (engine/psp/draw.h), and
      * the engine's scene stays shut: no picture comes by sa_present_begin */
-    made->scene.open(blend_of(*options, made->raster), made->raster.reach());
+    made->scene.open(blend_of(*options), made->raster.reach());
 #endif
     if (made->rate != 0) {
-        made->between.open(blend_of(*options, made->raster));
+        made->between.open(blend_of(*options));
         /* a release holds an event until it retires. one made while a
          * picture is open retires after it. desc.events thus bounds a
          * picture's releases */
@@ -1484,6 +1485,9 @@ sa_result sa_pc_read_overview(sa_engine *engine, const sa_picture *picture,
     b.raster.wait(room);
     *drawn = b.world.overview(*picture, b.between);
     b.between.uniform(made);
+#ifdef SA_GL1
+    b.raster.indices(b.between.indices());
+#endif
     if (!b.raster.submit(room, made, b.between.clear_color(),
                          b.between.vertices(), b.between.batches(),
                          b.between.sorted(), why)) {

@@ -37,6 +37,7 @@ constexpr Enum PACK_ALIGNMENT = 0x0D05;
 constexpr Enum UNPACK_ALIGNMENT = 0x0CF5;
 constexpr Enum TEXTURE_2D = 0x0DE1;
 constexpr Enum UNSIGNED_BYTE = 0x1401;
+constexpr Enum UNSIGNED_INT = 0x1405;
 constexpr Enum FLOAT = 0x1406;
 constexpr Enum TEXTURE = 0x1702;
 constexpr Enum MODELVIEW = 0x1700;
@@ -44,7 +45,6 @@ constexpr Enum PROJECTION = 0x1701;
 constexpr Enum RGB = 0x1907;
 constexpr Enum RGBA = 0x1908;
 constexpr Enum RENDERER = 0x1F01;
-constexpr Enum EXTENSIONS = 0x1F03;
 constexpr Enum MODULATE = 0x2100;
 constexpr Enum TEXTURE_ENV_MODE = 0x2200;
 constexpr Enum TEXTURE_ENV_COLOR = 0x2201;
@@ -76,9 +76,6 @@ constexpr Enum TEXTURE0 = 0x84C0;
 constexpr Enum TEXTURE_FILTER_CONTROL = 0x8500;
 constexpr Enum TEXTURE_LOD_BIAS = 0x8501;
 constexpr Enum COMBINE = 0x8570;
-/* GL_PND_ordered_translucency's: triangles drawn while it is on are drawn far
- * to near as it goes off */
-constexpr Enum ORDERED_TRANSLUCENCY = 0x1D100;
 constexpr Enum COMBINE_RGB = 0x8571;
 constexpr Enum COMBINE_ALPHA = 0x8572;
 constexpr Enum CONSTANT = 0x8576;
@@ -105,7 +102,7 @@ constexpr Enum SOURCE1_ALPHA = 0x8589;
     X(DepthRange, void, (double, double))                                      \
     X(Disable, void, (Enum))                                                   \
     X(DisableClientState, void, (Enum))                                        \
-    X(DrawArrays, void, (Enum, int, int))                                      \
+    X(DrawElements, void, (Enum, int, Enum, const void *))                     \
     X(Enable, void, (Enum))                                                    \
     X(EnableClientState, void, (Enum))                                         \
     X(FogCoordPointer, void, (Enum, int, const void *))                        \
