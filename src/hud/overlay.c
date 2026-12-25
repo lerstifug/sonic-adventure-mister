@@ -989,6 +989,52 @@ static void pause_draw_sprite(enum pause_part part, NJS_POINT3 *pos,
     njDrawTexture(quad, 4, pause_sprites[part].texture, 1);
 }
 
+#if REGION <= REGION_JAPAN
+#ifdef NONMATCHING
+/* the inner tiles' shadow, as dark as the side shadow at its inner edge:
+ * 0xee of 0xa0 */
+#define INNER_SHADOW 0x95000000
+
+/* repairs the squares the tag in pause_draw_back names: the shadow of a tile
+ * between the corners. the side shadow fades toward its left, so it flips
+ * on the right, and turns along the top and the bottom. the tiles inside
+ * take the plain texture */
+static void pause_draw_shadow(const struct tile *tile, const NJS_POINT3 *pos)
+{
+    NJS_POINT2 scale = {1.0F, 1.0F};
+    NJS_TEXTURE_VTX quad[4];
+    enum pause_part part = PART_SIDE_SHADOW;
+    Bool turned = FALSE;
+    int i;
+
+    if (tile->x == 0 || tile->x == BACK_COLUMNS - 1) {
+        scale.x = tile->x == 0 ? 1.0F : -1.0F;
+    } else if (tile->y == 0 || tile->y == BACK_ROWS - 1) {
+        scale.y = tile->y == 0 ? 1.0F : -1.0F;
+        turned = TRUE;
+    } else {
+        part = PART_MIDDLE;
+    }
+    CORNER(quad, 0, part, pos, &scale);
+    CORNER(quad, 1, part, pos, &scale);
+    CORNER(quad, 2, part, pos, &scale);
+    CORNER(quad, 3, part, pos, &scale);
+    for (i = 0; i < 4; i++) {
+        if (turned) {
+            Float u = quad[i].u;
+
+            quad[i].u = quad[i].v;
+            quad[i].v = u;
+        }
+        if (part == PART_MIDDLE) {
+            quad[i].col = INNER_SHADOW;
+        }
+    }
+    njDrawTexture(quad, 4, pause_sprites[part].texture, 1);
+}
+#endif
+#endif
+
 /* draw the back's tiles around (312, 232). BACK_COLOR gives each row its
  * colors at its top and at its bottom. each tile casts a shadow, and each
  * corner tile flips to face its corner */
@@ -1068,10 +1114,16 @@ static void pause_draw_back(void)
                 pos.x += SHADOW_OFFSET;
                 pos.y += SHADOW_OFFSET;
                 pos.z = 9.0F;
-                /* the side shadow's colors are set, but the corner shadow
-                 * is drawn, in the colors the last corner tile gave it */
+                /* @bug logic: the side shadow's colors are set, but the corner
+                 * shadow is drawn, in the colors the last corner tile gave
+                 * it. its fade starts over in each tile, which shows as
+                 * squares */
                 SPRITE_COLORS(PART_SIDE_SHADOW, color[2], color[3]);
+#ifdef NONMATCHING
+                pause_draw_shadow(&tile, &pos);
+#else
                 pause_draw_sprite(PART_CORNER_SHADOW, &pos, &scale);
+#endif
             }
         }
     }

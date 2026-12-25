@@ -49,6 +49,9 @@
 
 /* a panel draws while the camera is within DRAW_RANGE of it */
 #define DRAW_RANGE 500.0F
+#ifdef NONMATCHING
+#define KADO_SHADO 44 /* its place in con_regular_textures */
+#endif
 
 /* the spark's frames, each held for two steps */
 #define SPARK_FRAMES 5
@@ -425,6 +428,22 @@ static void panel_step(struct task *task)
     panel_draw(task);
 }
 
+#ifdef NONMATCHING
+/* repairs the list the tag in panel_draw names: the number's digit, then for
+ * the sides kado_shado, which is black all over */
+static void panel_set_face(int number)
+{
+    static NJS_TEXNAME textures[PANEL_COUNT][2];
+    static NJS_TEXLIST faces[PANEL_COUNT];
+
+    textures[number][0] = panel_number_textures[number].textures[0];
+    textures[number][1] = con_regular_textures[KADO_SHADO];
+    faces[number].textures = textures[number];
+    faces[number].nbTexture = 2;
+    njSetTexture(&faces[number]);
+}
+#endif
+
 /* draw the panel while the camera is within DRAW_RANGE. panel 0 draws only
  * while the set editor is open */
 static void panel_draw(struct task *task)
@@ -445,7 +464,14 @@ static void panel_draw(struct task *task)
             draw_tree(&panel_end_object);
         } else {
             draw_tree(&panel_object);
+#ifdef NONMATCHING
+            panel_set_face(NUMBER(work));
+#else
+            /* @bug bounds: the list holds the number's digit alone, and the
+             * sides of the number's face take texture 1. Ninja reads the
+             * digit after it, whose edge shows there as a line */
             njSetTexture(&panel_number_textures[NUMBER(work)]);
+#endif
             draw_tree(&panel_number_object);
         }
         njPopMatrix(1);
