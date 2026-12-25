@@ -6,6 +6,9 @@
 
 #include <SDL2/SDL.h>
 #include <time.h>
+#ifdef SA_GL1
+#include <sched.h>
+#endif
 
 #include "gles.h"
 #include "input.h"
@@ -233,6 +236,20 @@ constexpr int FRAME_BYTES = 2 * sizeof(int16_t);
 void SDLCALL feed(void *user, Uint8 *out, int bytes)
 {
     auto *window = static_cast<Window *>(user);
+#ifdef SA_GL1
+    /* the game's thread fills the MiSTer's core 0, which this thread would
+     * inherit. Pinedra's driver on core 1 has room */
+    static bool moved;
+
+    if (!moved) {
+        cpu_set_t cores;
+
+        moved = true;
+        CPU_ZERO(&cores);
+        CPU_SET(1, &cores);
+        sched_setaffinity(0, sizeof cores, &cores);
+    }
+#endif
 #if defined(__aarch64__)
     uint64_t mode = 0;
 

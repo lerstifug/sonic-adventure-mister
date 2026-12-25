@@ -29,37 +29,46 @@ constexpr size_t PRS_MAX_OUTPUT = 64U << 20;
 
 bool prs_decode(const std::vector<uint8_t> &in, std::vector<uint8_t> &out)
 {
-    size_t at = 0;
-    uint32_t control = 0;
-    int bits = 0;
+    const uint8_t *from = in.data(), *end = from + in.size();
+    uint32_t control = 1; /* the bits left, below a 1 */
+    size_t held = 0; /* out's bytes so far. the rest of it is room */
     auto bit = [&]() -> int {
-        if (bits == 0) {
-            if (at >= in.size()) {
+        if (control == 1) {
+            if (from == end) {
                 return -1;
             }
-            control = in[at++];
-            bits = 8;
+            control = *from++ | 0x100U;
         }
         int b = static_cast<int>(control & 1);
+
         control >>= 1;
-        bits--;
         return b;
+    };
+    /* room for length bytes more, or false past the most */
+    auto grow = [&](uint32_t length) -> bool {
+        if (length > PRS_MAX_OUTPUT - held) {
+            return false;
+        }
+        if (length > out.size() - held) {
+            out.resize(std::min(std::max(out.size() * 2, held + length + 1024),
+                                PRS_MAX_OUTPUT));
+        }
+        return true;
     };
 
     out.clear();
     for (;;) {
         int b = bit();
-        int64_t distance;
-        uint32_t length;
+        uint32_t back, length;
 
         if (b < 0) {
             return false;
         }
         if (b == 1) {
-            if (at >= in.size() || out.size() >= PRS_MAX_OUTPUT) {
+            if (from == end || !grow(1)) {
                 return false;
             }
-            out.push_back(in[at++]);
+            out[held++] = *from++;
             continue;
         }
         b = bit();
@@ -67,43 +76,46 @@ bool prs_decode(const std::vector<uint8_t> &in, std::vector<uint8_t> &out)
             return false;
         }
         if (b == 1) {
-            if (at + 2 > in.size()) {
+            if (end - from < 2) {
                 return false;
             }
-            uint32_t word = in[at] | in[at + 1] << 8;
-            at += 2;
+            uint32_t word = from[0] | static_cast<uint32_t>(from[1]) << 8;
+
+            from += 2;
             if (word == 0) {
+                out.resize(held);
                 return true;
             }
-            distance = static_cast<int64_t>(word >> 3) - 0x2000;
+            back = 0x2000 - (word >> 3);
             length = word & 7;
             if (length == 0) {
-                if (at >= in.size()) {
+                if (from == end) {
                     return false;
                 }
-                length = in[at++] + 1U;
+                length = *from++ + 1U;
             } else {
                 length += 2;
             }
         } else {
             int high = bit();
             int low = bit();
-            if (high < 0 || low < 0 || at >= in.size()) {
+
+            if (high < 0 || low < 0 || from == end) {
                 return false;
             }
             length = static_cast<uint32_t>(high << 1 | low) + 2;
-            distance = static_cast<int64_t>(in[at++]) - 0x100;
+            back = 0x100U - *from++;
         }
-        if (static_cast<int64_t>(out.size()) + distance < 0 ||
-            length > PRS_MAX_OUTPUT - out.size()) {
+        if (back > held || !grow(length)) {
             return false;
         }
-        size_t from = out.size() + distance;
-        for (uint32_t i = 0; i < length; i++) {
-            uint8_t c = out[from + i];
+        /* a copy may read what it writes, so it goes byte by byte */
+        uint8_t *to = out.data() + held;
 
-            out.push_back(c);
+        for (uint32_t i = 0; i < length; i++) {
+            to[i] = *(to + i - back);
         }
+        held += length;
     }
 }
 

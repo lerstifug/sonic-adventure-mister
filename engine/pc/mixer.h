@@ -1,5 +1,5 @@
-/* pc::Sound's render for the PSP, which sound.cpp includes in the place of
- * its own. that one makes each frame of each voice in doubles, with
+/* pc::Sound's render under PC_SOUND_BLOCKS, for the PSP, the PS2 and 32-bit
+ * ARM, which sound.cpp includes in the place of its own. that one makes each frame of each voice in doubles, with
  * a power of ten for its level, and the PSP's processor has no double and
  * a third of a second of work in each second of such sound. this one takes
  * a block of BLOCK frames at a time. a voice's envelope, its LFO and its

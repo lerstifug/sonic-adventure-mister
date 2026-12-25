@@ -1,11 +1,16 @@
 # Building the 32-bit ARM port for the MiSTer
 
 The game for a MiSTer's ARM side, two Cortex-A9 at 800 MHz with 491 MB for
-Linux and glibc 2.31. The work is preliminary: the game draws on the board
-through [Pinedra](https://github.com/catallo/pinedra-gpu), a GPU core with a
-fixed-function OpenGL driver, at 640 by 480, but at **11 to 19 pictures a
-second** where it should give 30. The window and the sound device open and
-the game finds a pad. Nobody has played it with one or listened to it yet.
+Linux and glibc 2.31. It draws through
+[Pinedra](https://github.com/catallo/pinedra-gpu), a GPU core with a
+fixed-function OpenGL driver, at 640 by 480 and up to 30 pictures a second. The game
+starts from MiSTer's Scripts menu, plays and saves. **It slows down where a
+picture takes over 33 ms**: Emerald Coast plays at about 26 pictures a second,
+and the Mystic Ruins demo at about half speed.
+
+It was played by a virtual keyboard over SSH: Chaos 0, a restart from the
+save, and the start of Emerald Coast. Nobody has tried a gamepad, listened to
+the sound or picked the entry in the Scripts menu itself yet.
 
 It is the PC game's native slice ([ENGINE.md](../../ENGINE.md#native-game))
 under `NATIVE_HOST=arm32`, cross-compiled on x86-64 Linux or WSL2, from the
@@ -42,7 +47,31 @@ a large generated source (`build/gen/*/content.c`) takes 1.2 GB. Four of those
 at once passed 3.4 GB, and a PC short of memory ends WSL, which leaves empty
 objects that make takes for finished ones. Two at a time stayed within it.
 
-## Running
+## Installing and playing
+
+On the SD card:
+
+- `engine/mister/card/` holds what goes to its root: `Scripts/Sonic Adventure.sh`
+  and `sonicadventure/`.
+- `sonicadventure/` also needs the stripped `play`, the disc's files in
+  `disc/`, and from the SDK `standalone/launcher.sh`, `lib/libGL.so.1` and
+  `lib/libSDL2-2.0.so.0` in `lib/`, and `core/Pinedra SDK.rbf` as
+  `core/Sonic Adventure.rbf`.
+
+"Sonic Adventure" in the Scripts menu starts it. MiSTer loads cores but starts
+no programs, so the entry starts Pinedra's launcher, which waits for the core
+and stays until the MiSTer is switched off. Nothing changes at boot. Holding
+select and start for a moment quits to MiSTer's menu.
+
+`settings.txt` holds the size, the rate and the buttons. The memory card is
+`save/sonic-adventure/card.bin`, and `log.txt` is the last run's log.
+
+The first logo comes 13 seconds after the entry is picked, and 26 the first
+time: `run.sh` names a file by `SA_TEXTURE_INDEX`, `save/textures.txt`, where
+the first start keeps its list of the disc's textures. About 4 of the 13 go to
+checking that the disc is the build's.
+
+## Running by hand
 
 ```sh
 export QEMU_LD_PREFIX=$HOME/arm32-toolchain/toolchain/arm-none-linux-gnueabihf/libc
@@ -138,6 +167,17 @@ other beside the game's. MiSTer's own program is pinned to that core, 1, and
 fills it with a polling loop. Pinedra's notes measured that it yields to
 threads of a higher priority and then keeps about a tenth. Pinedra's driver
 has its thread there too.
+
+### With sound
+
+The sound chip's full emulation took 96% of the core the game runs on, and the
+game crawled at an eighth of its speed. So 32-bit ARM takes the PSP's mixer
+(`engine/pc/mixer.h`), **without the DSP: no echo or reverb**. It takes 12 to
+20% of a core, on core 1. On a PC, 20 seconds of stage 1 are as loud as the
+full emulation's.
+
+Emerald Coast with sound and the pad takes 38 ms a picture. The game's thread
+keeps core 0 at 95%, and the driver and the sound take 65% of core 1.
 
 ## Where 32-bit ARM differs from x86-64
 

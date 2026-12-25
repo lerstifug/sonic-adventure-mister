@@ -18,6 +18,13 @@
 #include "dsp.h"
 #include "sa_engine.h"
 #include "sa_pc.h"
+/* mixer.h's render, a block of frames at a time and without the DSP, in the
+ * place of sound.cpp's. the PSP and the PS2 take it, and 32-bit ARM, as the
+ * MiSTer's Cortex-A9 took a whole core for the other */
+#if (defined(SA_SMALL) || defined(__arm__)) && !defined(PC_SOUND_BLOCKS)
+#define PC_SOUND_BLOCKS 1
+#endif
+
 #if defined(SA_SMALL) && defined(_EE)
 /* the PS2's sound effects on the SPU2's own voices (engine/ps2/SOUND.md) */
 #include "sa1snd.h"
@@ -64,8 +71,8 @@ constexpr uint32_t HELD = 32;
 constexpr uint32_t FILTER_LEVELS = 5;
 
 /* a number the render reads for each frame of a voice: a double, but a
- * float on the PSP, whose processor has no double */
-#ifdef SA_SMALL
+ * float for mixer.h's render */
+#ifdef PC_SOUND_BLOCKS
 using Real = float;
 #else
 using Real = double;
@@ -82,8 +89,8 @@ struct Voice {
     uint32_t start, format, loop_start, loop_end;
     bool loops;
     double position; /* in samples, from the start */
-#ifdef SA_SMALL
-    /* the PSP's render keeps the position as a sample and a 65536th of one,
+#ifdef PC_SOUND_BLOCKS
+    /* mixer.h's render keeps the position as a sample and a 65536th of one,
      * and the gains its last block ended at, each side */
     uint32_t at, part;
     int32_t gain_left, gain_right;
@@ -168,11 +175,12 @@ struct Stream {
 #ifdef SA_SMALL
     /* the stream's file, where it plays from one: data holds window_bytes
      * of it from window_at, the file's bytes from base on, and whole is the
-     * stream's length, which bytes takes as the stream starts. part is the
-     * position's 65536ths */
+     * stream's length, which bytes takes as the stream starts */
     FILE *file;
     uint32_t base, whole, window_at, window_bytes;
-    uint32_t part;
+#endif
+#ifdef PC_SOUND_BLOCKS
+    uint32_t part; /* the position's 65536ths, for mixer.h's render */
 #endif
     bool playing;
     bool ending; /* the file has run out: following repeats current */
@@ -268,9 +276,11 @@ private:
     void fx_output_gains(uint32_t output);
     void qsound_place(uint32_t channel, uint32_t place);
 #ifdef SA_SMALL
-    /* the PSP's render (mixer.h), a block of frames at a time */
-    void sequence_block(uint32_t port, uint32_t frames);
     uint32_t reach_ = 0; /* the most a bank's end lay into sound memory */
+#endif
+#ifdef PC_SOUND_BLOCKS
+    /* mixer.h's render, a block of frames at a time */
+    void sequence_block(uint32_t port, uint32_t frames);
     void voice_block(Voice &voice, int32_t *mix, uint32_t frames);
     void stream_block(Stream &stream, int32_t *mix, uint32_t frames);
 #endif

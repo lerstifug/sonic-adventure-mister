@@ -1,6 +1,9 @@
 #include "pvr.h"
 
 #include <ctype.h>
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <algorithm>
@@ -754,6 +757,109 @@ bool read_chunk(const Disc &disc, const PvrPlace &place,
 } // namespace
 #endif
 
+#ifndef SA_SMALL
+namespace {
+
+/* the index in the file SA_TEXTURE_INDEX names, where a host names one: to
+ * unpack every PRS file for it takes a MiSTer 13 seconds. sum stands for the
+ * files indexed, so another disc's index is made anew. a line is a place's
+ * numbers, then its path and its name, each after a tab */
+constexpr char INDEX_HEAD[] = "sa1 textures 1 %08" PRIx32 " %zu\n";
+
+bool read_index(const char *path, uint32_t sum, std::vector<PvrPlace> &places)
+{
+    FILE *file = fopen(path, "r");
+    std::vector<PvrPlace> read;
+    char line[1024];
+    uint32_t of = 0;
+    size_t count = 0;
+
+    if (file == nullptr) {
+        return false;
+    }
+    bool good = fgets(line, sizeof line, file) != nullptr &&
+                sscanf(line, "sa1 textures 1 %" SCNx32 " %zu", &of, &count) ==
+                    2 &&
+                of == sum;
+
+    while (good && fgets(line, sizeof line, file) != nullptr) {
+        PvrPlace place;
+        unsigned compressed = 0;
+        char *first = strchr(line, '\t');
+        char *second = first != nullptr ? strchr(first + 1, '\t') : nullptr;
+        char *ends = second != nullptr ? strchr(second + 1, '\n') : nullptr;
+
+        good = ends != nullptr &&
+               sscanf(line, "%u %" SCNu32 " %" SCNu32 " %" SCNu32, &compressed,
+                      &place.global_index, &place.at, &place.file) == 4;
+        if (good) {
+            place.compressed = compressed != 0;
+            place.path.assign(first + 1, second);
+            place.name.assign(second + 1, ends);
+            read.push_back(std::move(place));
+        }
+    }
+    fclose(file);
+    if (!good || read.size() != count) {
+        return false;
+    }
+    places = std::move(read);
+    return true;
+}
+
+/* a run cut off here leaves no half of an index under its name */
+void write_index(const char *path, uint32_t sum,
+                 const std::vector<PvrPlace> &places)
+{
+    const std::string part = std::string(path) + ".part";
+    FILE *file = fopen(part.c_str(), "w");
+
+    if (file == nullptr) {
+        return;
+    }
+    fprintf(file, INDEX_HEAD, sum, places.size());
+    for (const PvrPlace &p : places) {
+        fprintf(file, "%u %" PRIu32 " %" PRIu32 " %" PRIu32 "\t%s\t%s\n",
+                p.compressed ? 1U : 0U, p.global_index, p.at, p.file,
+                p.path.c_str(), p.name.c_str());
+    }
+    bool wrote = ferror(file) == 0;
+
+    if (fclose(file) != 0 || !wrote || rename(part.c_str(), path) != 0) {
+        remove(part.c_str());
+    }
+}
+
+/* FNV-1a over the names and sizes of the files an index reads */
+uint32_t index_sum(const Disc &disc, const std::string &dir)
+{
+    uint32_t sum = 2166136261U;
+    auto take = [&sum](uint8_t byte) { sum = (sum ^ byte) * 16777619U; };
+
+    for (const char *suffix : {".PVM", ".PVR", ".PRS"}) {
+        for (const std::string &path : disc.list(dir, suffix)) {
+            FILE *file = disc.open(path);
+            long size = file != nullptr && fseek(file, 0, SEEK_END) == 0
+                            ? ftell(file)
+                            : -1;
+
+            if (file != nullptr) {
+                fclose(file);
+            }
+            for (char c : path) {
+                take(static_cast<uint8_t>(c));
+            }
+            for (int i = 0; i < 4; i++) {
+                take(static_cast<uint8_t>(size >> (8 * i)));
+            }
+        }
+    }
+    return sum;
+}
+
+} // namespace
+#endif
+
 void Textures::index(const Disc &disc, const std::string &dir)
 {
     std::vector<uint8_t> bytes;
@@ -761,6 +867,13 @@ void Textures::index(const Disc &disc, const std::string &dir)
 
 #ifdef SA_SMALL
     if (read_index()) {
+        return;
+    }
+#else
+    const char *kept = places_.empty() ? getenv("SA_TEXTURE_INDEX") : nullptr;
+    const uint32_t sum = kept != nullptr ? index_sum(disc, dir) : 0;
+
+    if (kept != nullptr && read_index(kept, sum, places_)) {
         return;
     }
 #endif
@@ -782,6 +895,10 @@ void Textures::index(const Disc &disc, const std::string &dir)
     write_index(places_);
     std::vector<PvrPlace>().swap(places_);
     read_index();
+#else
+    if (kept != nullptr) {
+        write_index(kept, sum, places_);
+    }
 #endif
 }
 

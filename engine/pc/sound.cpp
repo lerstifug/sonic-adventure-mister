@@ -233,6 +233,7 @@ double decibels(double db)
     return pow(10.0, db / 20.0);
 }
 
+#ifndef PC_SOUND_BLOCKS
 /* the gain of an envelope's level, from 0 to LEVELS - 1. each whole level's
  * gain is worked out once, not each frame of each voice. a level between two
  * takes the line between their gains, which strays from the curve by under
@@ -254,6 +255,7 @@ float envelope_gain(double level)
 
     return gains.at[whole] + (gains.at[whole + 1] - gains.at[whole]) * part;
 }
+#endif
 
 /* the filter's damping by its resonance Q. the AICA documents a resonance of
  * -3 dB at 0, rising 0.75 dB a step. this curve gives the same at 4 and
@@ -1205,7 +1207,7 @@ int32_t Sound::loop_first(Voice &v)
     return value;
 }
 
-#ifndef SA_SMALL
+#ifndef PC_SOUND_BLOCKS
 /* the LFO's frame: pitch, a factor of the step, and gain. a wave is a saw,
  * square or triangle, or noise drawn anew each 256th of its period. pitch
  * swings both ways, and gain only falls, as far as its depth */
@@ -1537,7 +1539,7 @@ bool Sound::stream_take(Stream &s, int16_t *out)
     return true;
 }
 
-#ifndef SA_SMALL
+#ifndef PC_SOUND_BLOCKS
 /* a frame between the two samples around the stream's position, once its
  * lead has passed. a file at the output's rate plays its own samples */
 void Sound::stream_frame(Stream &s, float &left, float &right)
@@ -1780,9 +1782,9 @@ void Sound::qsound_place(uint32_t channel, uint32_t place)
     }
 }
 
-#ifdef SA_SMALL
+#ifdef PC_SOUND_BLOCKS
 } // namespace pc
-/* the PSP's render (mixer.h), a block of frames at a time: it reads this
+/* mixer.h's render, a block of frames at a time: it reads this
  * file's tables and helpers, so it is read here */
 #include "mixer.h"
 namespace pc {
