@@ -332,7 +332,12 @@ void sa1_chord(void *record)
 
 void sa1_wide_on(void)
 {
-    port_toggles[TOGGLE_WIDE] = TRUE;
+    sa1_wide_set(TRUE);
+}
+
+void sa1_wide_set(int on)
+{
+    port_toggles[TOGGLE_WIDE] = on ? TRUE : FALSE;
     port_chosen[TOGGLE_WIDE] = TRUE;
 }
 

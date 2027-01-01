@@ -4,7 +4,8 @@ disc disc
 # 1 is 640 by 480, which the MiSTer keeps up with
 size 1
 fps 30
-# 16:9 for a wide screen, or 4:3
+# the next two are in MiSTer's menu from core 0.3.0 on, which takes them from
+# here once and then keeps its own. 16:9 for a wide screen, or 4:3
 aspect 4:3
 # 1 draws 480 lines, and 2 draws 540, which double to 1080 on HDMI
 resolution 1

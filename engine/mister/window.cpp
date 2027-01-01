@@ -2,7 +2,7 @@
  * its sound there and nothing else, so the keyboard and the pads come from the
  * core's own ring of events (core.h). each pad goes to SDL as a virtual one,
  * and input.cpp binds it as any other. holding select and start ends the
- * game */
+ * game, and so does its line in MiSTer's menu (menu.h) */
 #include "window.h"
 
 #include <SDL2/SDL.h>
@@ -12,8 +12,12 @@
 
 #include "core.h"
 #include "input.h"
+#include "menu.h"
 #include "raster.h"
 #include "sa_pc.h"
+
+/* the game's 16:9 toggle, which a program without the game lacks */
+extern "C" void sa1_wide_set(int on) __attribute__((weak));
 
 namespace pc {
 
@@ -138,6 +142,7 @@ struct Window {
     void *user = nullptr;
     uint32_t pumps = 0;
     uint64_t leaving = 0; /* since when select and start are down, or 0 */
+    int aspect = -1; /* the menu's choice that the game last took */
 };
 
 namespace {
@@ -300,6 +305,7 @@ Window *window_open(const char *, uint32_t, uint32_t, uint32_t,
         SDL_Quit();
         return nullptr;
     }
+    menu::open();
     core::work(core::Work::GAME);
     auto *window = new Window();
 
@@ -358,6 +364,15 @@ bool window_pump(Window *window)
         _exit(75);
     }
     bool quit = take(*window);
+
+    /* a choice goes to the game as it is made, so the chord can still change
+     * it after */
+    menu::look();
+    if (menu::aspect() != window->aspect && sa1_wide_set != nullptr) {
+        window->aspect = menu::aspect();
+        sa1_wide_set(window->aspect);
+    }
+    quit = menu::quit() || quit;
 
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_QUIT) {

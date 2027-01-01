@@ -100,7 +100,15 @@ no programs, so the entry starts Pinedra's launcher, which waits for the core
 and stays until the MiSTer is switched off. Nothing changes at boot. Holding
 select and start for a moment quits to MiSTer's menu.
 
-`settings.txt` holds the size, the rate and the buttons. The memory card is
+From core 0.3.0 on, MiSTer's menu also has the game's aspect, its resolution and
+a line that quits (`menu.cpp`). The game writes the menu's whole text, the
+core's own lines with it, as the core keeps one text. MiSTer's "Save settings"
+keeps the choices in `/media/fat/config/Sonic Adventure VR2.CFG`, bits 25 and 26.
+The first start from the Scripts menu puts `settings.txt`'s there, and sets bit 27
+to say so. From then on the menu's choices go before the file's.
+
+`settings.txt` holds the size, the rate and the buttons, and the aspect and the
+resolution for a core without the menu's lines. The memory card is
 `save/sonic-adventure/card.bin`, and `log-vr2.txt` is the last run's log.
 
 The first logo comes 13 seconds after the entry is picked, and 26 the first

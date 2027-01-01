@@ -25,6 +25,7 @@
 #endif
 
 #include "core.h"
+#include "menu.h"
 
 namespace pc {
 
@@ -236,6 +237,7 @@ struct Raster::Impl {
     float stretch = 1.0F;    /* and both for each of WIDTH's and HEIGHT's */
     float rise = 1.0F;
     uint32_t shown[SCREENS] = {}; /* those of each screen's picture */
+    uint32_t rows[SCREENS] = {};
     std::vector<uint32_t> frames; /* the picture each frame last held, or 0 */
     std::vector<Texture> textures;
     std::vector<uint32_t> free;
@@ -895,8 +897,6 @@ bool Raster::open(const RasterOptions &options, std::string &why)
 
     r.readback = options.readback;
     r.large = options.resolution > 1;
-    r.down = DOWN[r.large];
-    r.rise = static_cast<float>(r.down) / static_cast<float>(HEIGHT);
     r.frames.resize(options.frames, 0);
     if (!core::open(why)) {
         return false;
@@ -1138,9 +1138,16 @@ bool Raster::submit(uint32_t frame, const PictureUniform &picture,
     r.last = nullptr;
     const uint64_t waited = now_ns();
 
+    /* the player may choose another in MiSTer's menu as the game runs */
+    if (menu::resolution() >= 0) {
+        r.large = menu::resolution() > 0;
+    }
     r.across = ACROSS[r.large][r.wide];
+    r.down = DOWN[r.large];
+    r.rise = static_cast<float>(r.down) / static_cast<float>(HEIGHT);
     r.stretch = static_cast<float>(r.across) / static_cast<float>(WIDTH);
     r.shown[number % SCREENS] = r.across;
+    r.rows[number % SCREENS] = r.down;
     r.place(picture, vertices.data(), static_cast<uint32_t>(vertices.size()));
     const uint64_t placed = now_ns();
 
@@ -1256,7 +1263,7 @@ bool Raster::read(uint32_t frame, void *rgba)
     for (uint32_t y = 0; y < HEIGHT; y++) {
         memcpy(row.data(),
                core::at(SHOWN[number % SCREENS] +
-                        y * r.down / HEIGHT * STRIDE),
+                        y * r.rows[number % SCREENS] / HEIGHT * STRIDE),
                static_cast<size_t>(across) * 4);
         for (uint32_t x = 0; x < WIDTH; x++, to += 4) {
             const uint32_t c = argb(row[x * across / WIDTH]) | 0xff000000U;

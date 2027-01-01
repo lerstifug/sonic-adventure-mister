@@ -596,7 +596,7 @@ ARM32_RASTER ?= vr2
 PINEDRA_SDK ?= $(HOME)/pinedra-sdk
 ARM32_SDL2 := $(if $(NATIVE_ARM32),$(wildcard $(PINEDRA_SDK)/lib/libSDL2-2.0.so.0))
 NATIVE_ARM32_OBJ := $(if $(NATIVE_ARM32),$(patsubst %,$(NATIVE)/pc/%.o,$(filter-out raster window input window_none,$(PC_SOURCES)) \
-	$(if $(ARM32_SDL2),input,window_none)) $(patsubst %,$(NATIVE)/mister/%.o,core $(if $(ARM32_SDL2),window) \
+	$(if $(ARM32_SDL2),input,window_none)) $(patsubst %,$(NATIVE)/mister/%.o,core menu $(if $(ARM32_SDL2),window) \
 	$(if $(filter none,$(ARM32_RASTER)),raster_none,vr2)) $(NATIVE)/sa1/client.o $(NATIVE)/sa1/basic.o $(NATIVE)/runtime/engine.o)
 NATIVE_PLAY_OBJ := $(NATIVE)/stubs.o $(NATIVE)/obj/engine/sa1/play.o $(if $(NATIVE_ARM),$(NATIVE_ARM64_OBJ)$(NATIVE_ARM32_OBJ),$(SA1_CLIENT_OBJ) \
 	$(PC_OBJ))
@@ -642,7 +642,7 @@ NATIVE_CXX := clang++ $(NATIVE_ARCH) $(NATIVE_SYSTEM) -DSA_VR2
 # The loops over a picture's corners take NEON, whose rounding is its own, as
 # nothing the game reads comes from them
 $(NATIVE)/pc/scene.o $(NATIVE)/mister/vr2.o: NATIVE_FAST := -O3 -mfpu=neon-vfpv3 -ffast-math -fno-finite-math-only
-$(NATIVE)/mister/%.o: engine/mister/%.cpp engine/mister/core.h $(REPLAY_DEPS) $(NATIVE_NEEDS)
+$(NATIVE)/mister/%.o: engine/mister/%.cpp engine/mister/core.h engine/mister/menu.h $(REPLAY_DEPS) $(NATIVE_NEEDS)
 	@$(call status,c++,$<)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CXX) $(ENGINE_CXXFLAGS) -O2 -I$(ENGINE_INCLUDE) -Iengine/gles -Iengine/pc -isystem $(PINEDRA_SDK)/include $(NATIVE_FAST) -c -o $@ $<

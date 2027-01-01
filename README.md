@@ -61,21 +61,25 @@ Emerald Coast and Sky Deck, one of the heaviest stages, hold 30 fps. An earlier 
 | L and R | Turn the camera |
 | Start | Pauses |
 | Select + Start, held | Quits to MiSTer's menu |
+| Menu button (home) | Opens MiSTer's menu, with the game's settings |
+
+### Settings
+
+With core 0.3.0 or later, MiSTer's own menu has these lines while the game runs:
+
+| Line | Does |
+|---|---|
+| Aspect | 4:3, or 16:9, which shows a third more of the world to the sides |
+| Resolution | 480 lines, or 540, which double exactly to 1080p and look sharper on HDMI. 480 fits a CRT best |
+| Quit game | Ends the game and goes back to MiSTer's menu. Save in the game first |
+
+A change shows at once. Pick **Save settings** in the same menu to keep it for the next start.
 
 The Dreamcast looked around by the D-pad. Here the right stick does everything the D-pad did besides menus: it also switches the camera in Twinkle Circuit and zooms in the Chao gardens. It never moves the player or a menu.
 
-### Widescreen
+The title, menus and movies stay 4:3, with black bars. You can also switch the aspect in the game: hold **L + R** and tap **Right** on the D-pad.
 
-Add these lines to `games/sonicadventure/settings.txt` on the SD card:
-
-```
-aspect 16:9
-resolution 2
-```
-
-`aspect 16:9` shows a third more of the world to the sides. You can also switch in the game: hold **L + R** and tap **Right** on the D-pad. The title, menus and movies stay 4:3, with black bars.
-
-`resolution 2` draws 960x540, or 720x540 in 4:3, which doubles exactly to 1080p. It's sharper on HDMI. Leave it out for a CRT, where 480 lines fit best.
+An older core shows none of these lines. There, set `aspect 16:9` and `resolution 2` in `games/sonicadventure/settings.txt` on the SD card. The menu takes its first choices from that file too, and after that the menu's own count.
 
 A build accepts only its own region's disc. The Japanese and US games keep separate progress, even on the same memory card file.
 
