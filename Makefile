@@ -435,8 +435,9 @@ DECODED  := $(addprefix build/,$(patsubst %.PRS,%.BIN,$(filter %.PRS,$(DISC))))
 IMAGES   := $(addprefix build/,$(DISC)) $(DECODED)
 # GDI_IMAGE is each .gdi file at orig/'s top: make extracts the files orig/
 # lacks from the one there, and make dc-disc builds its disc from it. FOUND
-# counts the words that open with orig/: a name can hold spaces, but no slash
-GDI_IMAGE := $(shell [ ! -d orig ] || find orig -maxdepth 1 -iname '*.gdi')
+# counts the words that open with orig/: a name can hold spaces, but no slash.
+# misterwsl.sh makes orig/ a link, which find -H follows
+GDI_IMAGE := $(shell [ ! -d orig ] || find -H orig -maxdepth 1 -iname '*.gdi')
 FOUND    := $(words $(filter orig/%,$(GDI_IMAGE)))
 
 # The sources that include bodies of data from the disc (.inc files written

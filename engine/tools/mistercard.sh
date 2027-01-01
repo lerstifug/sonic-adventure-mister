@@ -9,7 +9,8 @@
 # and the toolchain are misterwsl.sh's, which builds the game, and PINEDRA_SDK
 # is Pinedra's SDK. The core is the one Pinedra Collection has on the card. For
 # a card without it, VR2_CORE names one to put beside the game, as its releases
-# do: Pinedra_SPEC_VR2_DATE.rbf. Nothing is downloaded (engine/mister/BUILDING.md)
+# do: Pinedra_SPEC_VR2_DATE.rbf. Neither the SDK nor the core is downloaded
+# (engine/mister/BUILDING.md)
 set -e
 
 tools=$(cd "$(dirname "$0")" && pwd)
