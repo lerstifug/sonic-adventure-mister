@@ -575,8 +575,10 @@ endif
 # The game: the slice's objects with the PC backend. The adapter's picture
 # goes to the backend in the process through SA1's client, and its pads come
 # from it. Run with a disc and a count of vsyncs alone, it opens no engine
+# The MiSTer's is a release's, so it holds no path of the PC that built it
+NATIVE_IMAGES := $(if $(NATIVE_ARM32),build/dc,$(abspath build/dc))
 NATIVE_PLAY_CFLAGS := $(NATIVE_ARCH) $(NATIVE_SYSTEM) -std=gnu17 -O2 -g -Wall -Wextra -Werror -Iengine/native \
-	-Iengine/sa1 -I$(ENGINE_INCLUDE) -DNATIVE_BUILD_IMAGES='"$(abspath build/dc)"'
+	-Iengine/sa1 -I$(ENGINE_INCLUDE) -DNATIVE_BUILD_IMAGES='"$(NATIVE_IMAGES)"'
 $(NATIVE)/obj/engine/sa1/play.o: engine/sa1/play.c $(NATIVE_NEEDS) $(NATIVE_HEADERS)
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
@@ -693,11 +695,11 @@ $(error orig/1ST_READ.BIN lies under a directory whose path holds a space, which
 	disc by a path without one)
 endif
 # The front door's disc where its settings name none: this build's
-$(NATIVE)/obj/engine/native/runner.o: NATIVE_HOST_CFLAGS += -DNATIVE_BUILD_DISC='"$(NATIVE_DISC)"'
+$(NATIVE)/obj/engine/native/runner.o: NATIVE_HOST_CFLAGS += -DNATIVE_BUILD_DISC='"$(if $(NATIVE_ARM32),disc,$(NATIVE_DISC))"'
 # The front door's two objects hold this checkout's paths, the disc's
 # directory and the images', so a record apart from the request holds both,
 # and a disc that lies elsewhere compiles those two again and nothing else
-$(call record,$(NATIVE)/paths.txt,disc $(NATIVE_DISC) images $(abspath build/dc))
+$(call record,$(NATIVE)/paths.txt,disc $(NATIVE_DISC) images $(NATIVE_IMAGES))
 $(NATIVE)/obj/engine/native/runner.o $(NATIVE)/obj/engine/sa1/play.o: $(NATIVE)/paths.txt
 # The request, which make records as it reads this file: each setting the
 # environment gives the slice, and clang as the host has it, by the version

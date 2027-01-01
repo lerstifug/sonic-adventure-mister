@@ -79,11 +79,14 @@ The folder holds:
 
 - `Scripts/Sonic_Adventure_VR2.sh` and `games/sonicadventure/`, from
   `engine/mister/card/`.
-- In `games/sonicadventure/`, the stripped `play`, named `play-vr2`, every file of
-  the disc in `disc/`, from its `.gdi`, and from the SDK `standalone/launcher.sh`,
-  and `lib/libSDL2-2.0.so.0` in `lib/`.
+- In `games/sonicadventure/`, the stripped `play`, named `play-vr2`, and every file
+  of the disc in `disc/`, from its `.gdi`.
 
-The core is Pinedra Collection's, `pinedra/vr2core/Pinedra SPEC VR2.rbf`, which
+**The card needs Pinedra Collection installed.** `run-vr2.sh` takes SDL2 from its
+`pinedra/lib/`, and nothing of Pinedra's is copied. The game is built on the SDK's
+0.5.84 and was tried on the Collection's 20261231b, whose driver is 0.5.87.
+
+The core is the Collection's too, `pinedra/vr2core/Pinedra SPEC VR2.rbf`, which
 the Collection installs with the first of its games that runs on it, such as
 Crazy Taxi, and updates. For a card without it, unpack
 `Pinedra_SPEC_VR2_DATE.rbf` from
@@ -96,7 +99,7 @@ mends a stop in the middle of a picture that the earlier ones can have.
 
 "Sonic_Adventure_VR2" in the Scripts menu starts it. Its name has no space, as
 MiSTer runs a script by its unquoted path. MiSTer loads cores but starts
-no programs, so the entry starts Pinedra's launcher, which waits for the core
+no programs, so the entry starts `start-vr2.sh`, which waits for the core
 and stays until the MiSTer is switched off. Nothing changes at boot. Holding
 select and start for a moment quits to MiSTer's menu.
 
@@ -117,6 +120,32 @@ time: `run-vr2.sh` names a file by `SA_TEXTURE_INDEX`, `save/textures.txt`, wher
 the first start keeps its list of the disc's textures. About 4 of the 13 go to
 checking that the disc is the build's.
 
+## Releases
+
+```sh
+engine/tools/misterrelease.sh v0.1.0
+```
+
+makes `build/mister-release/sonic-adventure-mister-v0.1.0.zip` from the cards
+`mistercard.sh` built for `jp` and `us`. `play` holds 74 MB of the discs' own models,
+motions and stages, so a release has no `play`. It has a patch for each disc and
+`setup-vr2`, which makes `play-vr2` from the patch and the player's disc, byte for byte
+the one built here. The sources are in `engine/mister/release/`.
+
+- `mkpatch.c` finds which parts of `play` lie in the disc's files, with PRS undone.
+  What is left, 21 MB, is the compiled code, its symbols and the addresses the
+  build set.
+- `setup.c` unpacks `disc/` from a `.gdi`, or Redump's `.bin` tracks, where its files
+  are not there yet. `1ST_READ.BIN` says which patch is the disc's. Every file copied
+  from is checked by its SHA-256, and so is the game that comes out. That takes 76
+  seconds on the MiSTer, and unpacking a disc's tracks first some 8 minutes more.
+  Then `play-vr2.made` tells later starts that it was done.
+- `patch.h` has the patch's layout.
+
+The script makes each game from its patch before it packs them, and stops if one
+differs or if anything names the builder's home folder. `tests/test_mister_release.py`
+tries both programs on a made-up disc.
+
 ## Running by hand
 
 ```sh
@@ -128,13 +157,12 @@ This runs 1500 vsyncs, into Emerald Coast's first act. The MiSTer runs the
 same file, with no `QEMU_LD_PREFIX`. `strip --strip-debug` takes it to 93 MB.
 A full `strip` breaks it, as `play` reads its own symbol table.
 
-For a picture, the MiSTer needs the SDK's `lib/libSDL2-2.0.so.0` in a `lib/`
-beside `play`, and the core loaded, by an `.mgl` with its path as `rbf` and a
+For a picture, the MiSTer needs Pinedra Collection's SDL2 and the core loaded, by an `.mgl` with its path as `rbf` and a
 `setname`:
 
 ```sh
 echo "load_core /media/fat/games/sonicadventure/Sonic Adventure VR2.mgl" > /dev/MiSTer_cmd
-LD_LIBRARY_PATH=$PWD/lib ./play --window 1 disc 3000 1 0
+LD_LIBRARY_PATH=/media/fat/pinedra/lib ./play --window 1 disc 3000 1 0
 ```
 
 `--headless` draws to the screen too, with no pads or sound. MiSTer's own

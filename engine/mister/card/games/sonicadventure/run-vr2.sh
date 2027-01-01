@@ -1,10 +1,10 @@
 #!/bin/sh
-# the game over Pinedra SPEC VR2, the core that is a PowerVR2. Pinedra's
-# launcher.sh runs it once the core is loaded (launcher.txt). lib/ beside it
-# holds Pinedra's SDL2, and disc/ the disc's files. the save goes to save/ and
-# the run's words to log-vr2.txt. hold select and start to leave
+# the game over Pinedra SPEC VR2, the core that is a PowerVR2. start-vr2.sh
+# runs it once the core is loaded. SDL2 is the installed Pinedra's, and disc/
+# holds the disc's files. the save goes to save/ and the run's words to
+# log-vr2.txt. hold select and start to leave
 cd "$(dirname "$0")" || exit 1
-export LD_LIBRARY_PATH="$PWD/lib"
+export LD_LIBRARY_PATH=/media/fat/pinedra/lib
 export XDG_DATA_HOME="$PWD/save"
 mkdir -p "$XDG_DATA_HOME"
 # the list of the disc's textures, which takes 10 seconds to make

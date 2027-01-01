@@ -1,0 +1,22 @@
+Sonic Adventure for MiSTer
+
+You need:
+- Pinedra Collection, installed on your MiSTer, with one game that uses its
+  SPEC VR2 core, such as Crazy Taxi. This download has nothing of Pinedra's.
+- your own disc: Japan 1.007 (HDR-0001) or US 1.005 (MK-51000), as a .gdi or
+  .cue with its .bin tracks
+- 2.6 GB free on the SD card
+
+1. Copy Scripts and games to the SD card's root. When you update, leave out
+   games/sonicadventure/settings.txt to keep your settings.
+2. Copy your disc's tracks and its .gdi or .cue to games/sonicadventure/disc/
+3. Pick Sonic_Adventure_VR2 in MiSTer's Scripts menu. The first time, it
+   unpacks your disc and makes the game from it, once. That takes about 10
+   minutes.
+4. Once the game has started, you can delete the .bin tracks from disc/. Keep
+   everything else there.
+
+This download has no game data. More, with the discs' hashes:
+https://github.com/lerstifug/sonic-adventure-mister
+
+Not affiliated with or endorsed by SEGA, MiSTer FPGA or Pinedra.

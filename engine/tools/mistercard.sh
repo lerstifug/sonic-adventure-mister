@@ -7,7 +7,7 @@
 # on Linux or WSL. FOLDER is build/mister-card/REGION by default, or the card
 # itself, where settings.txt and the saves stay as they are. REGION, the disc
 # and the toolchain are misterwsl.sh's, which builds the game, and PINEDRA_SDK
-# is Pinedra's SDK. The core is the one Pinedra Collection has on the card. For
+# is Pinedra's SDK. The core and SDL2 are those Pinedra Collection has on the card. For
 # a card without it, VR2_CORE names one to put beside the game, as its releases
 # do: Pinedra_SPEC_VR2_DATE.rbf. Neither the SDK nor the core is downloaded
 # (engine/mister/BUILDING.md)
@@ -42,7 +42,6 @@ if [ -n "$core" ]; then
 fi
 need "$strip" "Arm's GNU toolchain, or where ARM32_TOOLCHAIN says"
 need "$PINEDRA_SDK/lib/libSDL2-2.0.so.0" "Pinedra's SDK, or where PINEDRA_SDK says"
-need "$PINEDRA_SDK/standalone/launcher.sh" "Pinedra's SDK, or where PINEDRA_SDK says"
 command -v rsync > /dev/null || { echo "mistercard: no rsync" >&2; lacks=1; }
 [ -z "$lacks" ] || exit 1
 
@@ -51,15 +50,13 @@ command -v rsync > /dev/null || { echo "mistercard: no rsync" >&2; lacks=1; }
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 game=$out/games/sonicadventure
-mkdir -p "$out/Scripts" "$game/disc" "$game/lib"
+mkdir -p "$out/Scripts" "$game/disc"
 card=$tree/engine/mister/card
 cp "$card/Scripts/Sonic_Adventure_VR2.sh" "$out/Scripts/"
 for f in "$card"/games/sonicadventure/*; do
     # the player's own settings stay
     [ "${f##*/}" = settings.txt ] && [ -e "$game/settings.txt" ] || cp "$f" "$game/"
 done
-cp "$PINEDRA_SDK/standalone/launcher.sh" "$game/"
-cp "$PINEDRA_SDK/lib/libSDL2-2.0.so.0" "$game/lib/"
 if [ -n "$core" ]; then
     mkdir -p "$game/vr2"
     cp "$core" "$game/vr2/"
@@ -88,10 +85,10 @@ elif [ -f "$1" ]; then
 else
     rsync -rtL --exclude='.*' orig/ "$game/disc/"
 fi
-chmod +x "$out/Scripts/Sonic_Adventure_VR2.sh" "$game/launcher.sh" "$game/run-vr2.sh" "$game/play-vr2"
+chmod +x "$out/Scripts/Sonic_Adventure_VR2.sh" "$game/start-vr2.sh" "$game/run-vr2.sh" "$game/play-vr2"
 
 # What the Scripts entry looks for
-for f in play-vr2 launcher.sh lib/libSDL2-2.0.so.0 disc/1ST_READ.BIN; do
+for f in play-vr2 start-vr2.sh run-vr2.sh disc/1ST_READ.BIN; do
     [ -s "$game/$f" ] || { echo "mistercard: $game/$f did not come out" >&2; exit 1; }
 done
 echo "The card's files are in $out: $(du -sh "$out" | cut -f1)"

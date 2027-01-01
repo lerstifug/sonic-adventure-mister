@@ -16,7 +16,7 @@
 
 This is a port of [reshaped/sonic-adventure](https://github.com/reshaped/sonic-adventure), the complete matching decompilation of the Dreamcast game, to the [MiSTer](https://github.com/MiSTer-devel). It isn't a Dreamcast core and emulates no SH-4: the game's own C code is compiled for the MiSTer's ARM processor, and the FPGA draws the picture through [Pinedra SPEC VR2](https://github.com/pinedra-collection/pinedra-gpu-spec-vr2), a core that takes the Dreamcast graphics chip's commands.
 
-**No game files are included.** You need your own disc, and you build the game yourself.
+**No game files are included.** You need your own disc, and the game is made from it on your MiSTer.
 
 ## On the MiSTer
 
@@ -58,20 +58,29 @@ These are the two discs that work, by their Redump names. Any other release, or 
 | 2 | 2,500,176 | `acfb1b45` | `0fbfde20b242982862a011ba8ed8031e2c6f24a4` |
 | 3 | 1,185,760,800 | `00c55860` | `965dc5def50f6b8c6e9776c292c1a13a0947c403` |
 
-The hashes are of the `.bin` tracks as Redump lists them, before any conversion to GDI. The game is on track 3. Track 2 is audio, and a GDI tool may trim 352,800 bytes from its start, so its hash can differ on a good copy. The build needs a `.gdi` that names the tracks.
+The hashes are of the `.bin` tracks as Redump lists them, before any conversion to GDI. The game is on track 3. Track 2 is audio, and a GDI tool may trim 352,800 bytes from its start, so its hash can differ on a good copy.
 
 ### Install
 
-1. Install [Pinedra Collection](https://github.com/pinedra-collection/collection) on your MiSTer, and in it one of the games that use the SPEC VR2 core, such as Crazy Taxi. That brings the core. You can also [bring the core yourself](engine/mister/BUILDING.md#installing-and-playing).
-2. Build the game from your disc on x86-64 Linux or WSL2. The [build guide](engine/mister/BUILDING.md) lists the toolchain and the Pinedra SDK it needs.
+**You need first:**
 
-   ```sh
-   engine/tools/mistercard.sh             # Japanese disc, from orig/
-   REGION=us engine/tools/mistercard.sh   # US disc, from disc_usa/
-   ```
+- **[Pinedra Collection](https://github.com/pinedra-collection/collection), installed on your MiSTer.** The game uses its SDL2 library for the picture, sound and pads, and doesn't bring one.
+- **One game in Pinedra Collection that uses the SPEC VR2 core**, such as Crazy Taxi. That puts the core on your MiSTer. Version 0.3.0 or later adds the game's settings to MiSTer's menu.
+- **Your own disc**, [Japan 1.007 or US 1.005](#your-disc), as a `.gdi` or `.cue` with its `.bin` tracks.
+- 2.6 GB free on the SD card. You get half of it back after the first start.
 
-3. Copy what is in `build/mister-card/jp/`, or `us/`, to the SD card's root. The game goes to `games/sonicadventure/`. When you update, leave out `settings.txt` to keep your own.
-4. Pick **Sonic_Adventure_VR2** in MiSTer's Scripts menu. It adds nothing to MiSTer's startup.
+Then, with a [release](https://github.com/lerstifug/sonic-adventure-mister/releases):
+
+1. Unzip it, and copy `Scripts` and `games` to the SD card's root.
+2. Copy your disc's tracks and its `.gdi` or `.cue` to `games/sonicadventure/disc/`.
+3. Pick **Sonic_Adventure_VR2** in MiSTer's Scripts menu. The first time, it unpacks your disc and makes the game from it, which takes about 10 minutes. If a file is missing or the disc is another release, it says so and stops.
+4. Once the game has started, you can delete the `.bin` tracks from `disc/`. Keep everything else there.
+
+To update, copy the new release over the old one, but leave out `settings.txt` to keep yours. The game is made again at the next start, and your saves stay. Nothing is added to MiSTer's startup.
+
+**Why it's made on your MiSTer:** the finished game holds models, animations and stages from the disc, so it can't be handed out. A release has only a patch, with this port's compiled code and the places in your disc's files to take the rest from.
+
+You can also [build it yourself](engine/mister/BUILDING.md) on Linux or WSL2. Copy what is in `build/mister-card/jp/`, or `us/`, to the SD card's root. It needs Pinedra Collection too.
 
 ### Playing
 
