@@ -38,6 +38,28 @@ Emerald Coast and Sky Deck, one of the heaviest stages, hold 30 fps. An earlier 
 - A pad's stick does nothing until you press one of its buttons.
 - The European disc hasn't been tried.
 
+### Your disc
+
+These are the two discs that work, by their Redump names. Any other release, or the US 1.004, doesn't match.
+
+**Japan 1.007**, HDR-0001: [Sonic Adventure (Japan)](http://redump.org/disc/5853/)
+
+| Track | Bytes | CRC-32 | SHA-1 |
+|---|---:|---|---|
+| 1 | 27,530,160 | `c58b5d08` | `3723997027355996f4e281ca373163400e900d10` |
+| 2 | 2,389,632 | `b818e036` | `70ff7ffbfc1e66bdf5596578a1b2fb49f7dfb592` |
+| 3 | 1,185,760,800 | `4e7e341a` | `c98509d77792be67791b15f762a2019aa85cfbba` |
+
+**US 1.005**, MK-51000: [Sonic Adventure (USA) (En,Ja,Fr,De,Es) (Rev A)](http://redump.org/disc/2877/)
+
+| Track | Bytes | CRC-32 | SHA-1 |
+|---|---:|---|---|
+| 1 | 34,254,528 | `ab4c7e18` | `ccfcd5a46924c66454451353b916b96360ab5539` |
+| 2 | 2,500,176 | `acfb1b45` | `0fbfde20b242982862a011ba8ed8031e2c6f24a4` |
+| 3 | 1,185,760,800 | `00c55860` | `965dc5def50f6b8c6e9776c292c1a13a0947c403` |
+
+The hashes are of the `.bin` tracks as Redump lists them, before any conversion to GDI. The game is on track 3. Track 2 is audio, and a GDI tool may trim 352,800 bytes from its start, so its hash can differ on a good copy. The build needs a `.gdi` that names the tracks.
+
 ### Install
 
 1. Install [Pinedra Collection](https://github.com/pinedra-collection/collection) on your MiSTer, and in it one of the games that use the SPEC VR2 core, such as Crazy Taxi. That brings the core. You can also [bring the core yourself](engine/mister/BUILDING.md#installing-and-playing).
