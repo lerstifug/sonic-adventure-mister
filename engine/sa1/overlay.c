@@ -327,7 +327,12 @@ void overlay_mark(enum overlay_mark mark)
 
 void sa1_chord(void *record)
 {
+#ifdef __arm__
+    /* the MiSTer's own menu has the toggles (engine/mister/menu.h) */
+    (void)record;
+#else
     port_chord(record);
+#endif
 }
 
 void sa1_wide_on(void)

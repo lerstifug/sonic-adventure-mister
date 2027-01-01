@@ -25,12 +25,13 @@ constexpr uint32_t PRESSES = core::CONTROL + 0x2018;
 constexpr uint32_t LINES = core::CONTROL + 0x3000;
 constexpr uint32_t LINES_MOST = 928;
 
-/* the game's bits of MiSTer's options. the last says the other two hold the
+/* the game's bits of MiSTer's options. HELD says the others hold the
  * player's choices, which the Scripts entry sets as it puts settings.txt's
  * there (card/Scripts/Sonic_Adventure_VR2.sh) */
 constexpr uint32_t WIDE = 1U << 25;
 constexpr uint32_t LARGE = 1U << 26;
 constexpr uint32_t HELD = 1U << 27;
+constexpr uint32_t FAST = 1U << 28;
 /* the quit line's bit, 62, which flips at each press */
 constexpr uint32_t QUIT = 1U << 30;
 
@@ -38,6 +39,7 @@ bool opened = false;
 uint32_t options = 0;
 uint32_t presses = 0;
 int wide = -1;
+int fast = -1;
 std::atomic<int> large{-1};
 
 /* a line that moves the CRT's picture: 0 and up by step, then the least and
@@ -61,6 +63,7 @@ std::string text()
 {
     std::string lines = "O[25],Aspect,4:3,16:9;"
                         "O[26],Resolution,480 lines,540 lines;"
+                        "O[28],Frame rate,30 fps,60 fps;"
                         "R[62],Quit game;"
                         "-;"
                         "O[67:66],GPU clock,133 MHz,120 MHz,109 MHz,100 MHz;"
@@ -137,6 +140,9 @@ void look()
     if ((now & HELD) != 0 || (changed & LARGE) != 0) {
         large = (now & LARGE) != 0 ? 1 : 0;
     }
+    if ((now & HELD) != 0 || (changed & FAST) != 0) {
+        fast = (now & FAST) != 0 ? 1 : 0;
+    }
 }
 
 int aspect()
@@ -147,6 +153,11 @@ int aspect()
 int resolution()
 {
     return large;
+}
+
+int rate()
+{
+    return fast;
 }
 
 bool quit()

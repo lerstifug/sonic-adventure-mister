@@ -16,8 +16,9 @@
 #include "raster.h"
 #include "sa_pc.h"
 
-/* the game's 16:9 toggle, which a program without the game lacks */
+/* the game's 16:9 and 60 fps toggles, which a program without the game lacks */
 extern "C" void sa1_wide_set(int on) __attribute__((weak));
+extern "C" void sa1_fast_set(int on) __attribute__((weak));
 
 namespace pc {
 
@@ -142,7 +143,8 @@ struct Window {
     void *user = nullptr;
     uint32_t pumps = 0;
     uint64_t leaving = 0; /* since when select and start are down, or 0 */
-    int aspect = -1; /* the menu's choice that the game last took */
+    int aspect = -1; /* the menu's choices that the game last took */
+    int rate = -1;
 };
 
 namespace {
@@ -365,12 +367,15 @@ bool window_pump(Window *window)
     }
     bool quit = take(*window);
 
-    /* a choice goes to the game as it is made, so the chord can still change
-     * it after */
+    /* a choice goes to the game as it is made */
     menu::look();
     if (menu::aspect() != window->aspect && sa1_wide_set != nullptr) {
         window->aspect = menu::aspect();
         sa1_wide_set(window->aspect);
+    }
+    if (menu::rate() != window->rate && sa1_fast_set != nullptr) {
+        window->rate = menu::rate();
+        sa1_fast_set(window->rate);
     }
     quit = menu::quit() || quit;
 

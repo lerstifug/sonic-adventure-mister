@@ -21,13 +21,14 @@ fi
 # the core runs at 100 MHz where the player has not chosen otherwise
 C="/media/fat/config/Sonic Adventure VR2.CFG"
 [ -e "$C" ] || printf '\0\0\0\0\0\0\0\0\014\0\0\0\0\0\0\0' > "$C"
-# MiSTer's menu has the game's aspect and resolution from core 0.3.0 on, in
-# byte 3's bits 1 and 2. they start as settings.txt has them, once: bit 3 says
-# the menu holds them (engine/mister/menu.cpp)
+# MiSTer's menu has the game's aspect, resolution and frame rate from core
+# 0.3.0 on, in byte 3's bits 1, 2 and 4. they start as settings.txt has them,
+# once: bit 3 says the menu holds them (engine/mister/menu.cpp)
 b=$(od -An -tu1 -j3 -N1 "$C" | tr -d ' ')
 if [ $((${b:-0} & 8)) -eq 0 ]; then
   b=$(awk -v b=8 '$1 == "aspect" { w = $2 == "16:9" }
-    $1 == "resolution" { l = $2 > 1 } END { print b + 2 * w + 4 * l }' \
+    $1 == "resolution" { l = $2 > 1 } $1 == "fps" { f = $2 == 60 }
+    END { print b + 2 * w + 4 * l + 16 * f }' \
     "$D/settings.txt")
   printf "\\$(printf %03o "$b")" | dd of="$C" bs=1 seek=3 conv=notrunc 2> /dev/null
 fi
