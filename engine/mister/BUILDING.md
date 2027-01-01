@@ -50,10 +50,10 @@ a `.gdi` that names them in `disc_usa/`, and on WSL:
 REGION=us engine/tools/misterwsl.sh
 ```
 
-It has a copy of its own, `~/sonic-mister-us`. The card's `disc/` then takes the
-files `make` extracted into `disc_usa/`: a `play` of one region refuses
-another's disc. Texts start in English, and `SA_LANGUAGE` names another by
-number, from 0, Japanese, to 5, Italian.
+It has a copy of its own, `~/sonic-mister-us`. The card's `disc/` takes the same
+disc's files: a `play` of one region refuses another's disc. Texts start in
+English, and `SA_LANGUAGE` names another by number, from 0, Japanese, to 5,
+Italian.
 
 The US game keeps its progress in a file of its own on the memory card,
 `SONICADV_INT`, and leaves the Japanese game's `SONICADV_SYS` as it is. So
@@ -63,15 +63,34 @@ and the next start makes it again.
 
 ## Installing and playing
 
-On the SD card:
+This builds the game and lays out all the SD card takes:
 
-- `engine/mister/card/` holds what goes to its root:
-  `Scripts/Sonic_Adventure_VR2.sh` and `sonicadventure/`.
-- `sonicadventure/` also needs the stripped `play`, named `play-vr2`, the disc's
-  files in `disc/`, and from the SDK `standalone/launcher.sh`, and
-  `lib/libSDL2-2.0.so.0` in `lib/`.
-- `sonicadventure/vr2/` needs the core, `Pinedra_SPEC_VR2_*.rbf`, from
-  [its releases](https://github.com/pinedra-collection/pinedra-gpu-spec-vr2/releases).
+```sh
+engine/tools/mistercard.sh             # Japanese
+REGION=us engine/tools/mistercard.sh   # US
+```
+
+Copy what is in `build/mister-card/jp/`, or `us/`, to the card's root. It is
+1.2 GB, most of it the disc's files. An argument names another folder. To
+update a card, leave out `settings.txt`, or name the card itself as the folder:
+the script keeps the settings there. It never touches `save/`.
+
+The folder holds:
+
+- `Scripts/Sonic_Adventure_VR2.sh` and `games/sonicadventure/`, from
+  `engine/mister/card/`.
+- In `games/sonicadventure/`, the stripped `play`, named `play-vr2`, every file of
+  the disc in `disc/`, from its `.gdi`, and from the SDK `standalone/launcher.sh`,
+  and `lib/libSDL2-2.0.so.0` in `lib/`.
+
+The core is Pinedra Collection's, `pinedra/vr2core/Pinedra SPEC VR2.rbf`, which
+the Collection installs with the first of its games that runs on it, such as
+Crazy Taxi, and updates. For a card without it, unpack
+`Pinedra_SPEC_VR2_DATE.rbf` from
+[the core's releases](https://github.com/pinedra-collection/pinedra-gpu-spec-vr2/releases)
+and give `mistercard.sh` its path as `VR2_CORE`. 20261224 is the one tried here. It goes to
+`games/sonicadventure/vr2/`, and the Scripts entry takes it where the
+Collection's is not there.
 
 "Sonic_Adventure_VR2" in the Scripts menu starts it. Its name has no space, as
 MiSTer runs a script by its unquoted path. MiSTer loads cores but starts
@@ -103,7 +122,7 @@ beside `play`, and the core loaded, by an `.mgl` with its path as `rbf` and a
 `setname`:
 
 ```sh
-echo "load_core /media/fat/sonicadventure/Sonic Adventure VR2.mgl" > /dev/MiSTer_cmd
+echo "load_core /media/fat/games/sonicadventure/Sonic Adventure VR2.mgl" > /dev/MiSTer_cmd
 LD_LIBRARY_PATH=$PWD/lib ./play --window 1 disc 3000 1 0
 ```
 
@@ -137,8 +156,8 @@ sources all builds share.
   core 0. MiSTer's own program fills core 1, so the drawer goes ahead of it by
   its nice level, and the sound ahead of both.
 
-The code was written from the core's documents. Its repository names no
-licence, so nothing of it is here.
+The code was written from the core's documents, and holds none of its
+repository's, which is under the GPL 3 and, for what ports take in, the LGPL 3.
 
 The core runs at 100 MHz. Its menu also has 133 MHz, an overclock that was not
 tried. Where the player has chosen no clock, the Scripts entry writes

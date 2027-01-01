@@ -40,15 +40,16 @@ Emerald Coast and Sky Deck, one of the heaviest stages, hold 30 fps. An earlier 
 
 ### Install
 
-1. Build the game from your disc on x86-64 Linux or WSL2. The [build guide](engine/mister/BUILDING.md) lists the toolchain and the Pinedra SDK it needs.
+1. Install [Pinedra Collection](https://github.com/pinedra-collection/collection) on your MiSTer, and in it one of the games that use the SPEC VR2 core, such as Crazy Taxi. That brings the core. You can also [bring the core yourself](engine/mister/BUILDING.md#installing-and-playing).
+2. Build the game from your disc on x86-64 Linux or WSL2. The [build guide](engine/mister/BUILDING.md) lists the toolchain and the Pinedra SDK it needs.
 
    ```sh
-   engine/tools/misterwsl.sh             # Japanese disc, from orig/
-   REGION=us engine/tools/misterwsl.sh   # US disc, from disc_usa/
+   engine/tools/mistercard.sh             # Japanese disc, from orig/
+   REGION=us engine/tools/mistercard.sh   # US disc, from disc_usa/
    ```
 
-2. Copy the game, your disc's files, the SDK's launcher and SDL2, and the core to the SD card, [as the guide lays them out](engine/mister/BUILDING.md#installing-and-playing).
-3. Pick **Sonic_Adventure_VR2** in MiSTer's Scripts menu. It adds nothing to MiSTer's startup.
+3. Copy what is in `build/mister-card/jp/`, or `us/`, to the SD card's root. The game goes to `games/sonicadventure/`. When you update, leave out `settings.txt` to keep your own.
+4. Pick **Sonic_Adventure_VR2** in MiSTer's Scripts menu. It adds nothing to MiSTer's startup.
 
 ### Playing
 
@@ -65,7 +66,7 @@ The Dreamcast looked around by the D-pad. Here the right stick does everything t
 
 ### Widescreen
 
-Add these lines to `sonicadventure/settings.txt` on the SD card:
+Add these lines to `games/sonicadventure/settings.txt` on the SD card:
 
 ```
 aspect 16:9
