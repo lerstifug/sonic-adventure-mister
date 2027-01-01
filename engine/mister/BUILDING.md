@@ -88,9 +88,11 @@ the Collection installs with the first of its games that runs on it, such as
 Crazy Taxi, and updates. For a card without it, unpack
 `Pinedra_SPEC_VR2_DATE.rbf` from
 [the core's releases](https://github.com/pinedra-collection/pinedra-gpu-spec-vr2/releases)
-and give `mistercard.sh` its path as `VR2_CORE`. 20261224 is the one tried here. It goes to
+and give `mistercard.sh` its path as `VR2_CORE`. It goes to
 `games/sonicadventure/vr2/`, and the Scripts entry takes it where the
-Collection's is not there.
+Collection's is not there. The game was tried on 20261224 (core 0.2.3) and
+20261228 (0.3.0), with the same pictures and speed. Take the later one, as it
+mends a stop in the middle of a picture that the earlier ones can have.
 
 "Sonic_Adventure_VR2" in the Scripts menu starts it. Its name has no space, as
 MiSTer runs a script by its unquoted path. MiSTer loads cores but starts
