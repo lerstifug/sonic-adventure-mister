@@ -1465,6 +1465,15 @@ uint32_t native_texture_file(uint32_t texaddr)
     return 0;
 }
 
+/* the records a test has the game hold */
+static int filed_held = 1;
+
+uint32_t native_texture_users(uint32_t texaddr)
+{
+    (void)texaddr;
+    return filed_held;
+}
+
 /* a texture's record names the file of its texture memory, or 0. a load names
  * its textures by the names it gives, and a draw by its list's. a second list
  * on the same texture memory names it no second time */
@@ -1514,6 +1523,73 @@ static void textures_of_files(void)
     CHECK(texture.global_index == 43 && texture.file == filed_files[2] &&
           !strcmp(texture.name, "drawn"));
     sa1_textures_released(&list);
+}
+
+/* the releases of textures in the last picture's file */
+static int textures_freed(void)
+{
+    int freed = 0;
+
+    for (size_t at = 0; at + sizeof(sa_record_head) <= file_size;) {
+        sa_record_head head;
+        sa_cap_life life;
+
+        memcpy(&head, file + at, sizeof head);
+        CHECK(head.size >= sizeof head);
+        if (head.kind == SA_CAP_FREE) {
+            memcpy(&life, file + at, sizeof life);
+            freed += life.kind == SA_KIND_TEXTURE;
+        }
+        at += head.size;
+    }
+    return freed;
+}
+
+/* a land drawn once more after the game released its textures, whose records
+ * then read zeros, draws them by their old names, and the pictures after free
+ * them. a draw later still names one anew, and that one is freed too */
+static void textures_after_release(void)
+{
+    static NJS_TEXMEMLIST memory = {.globalIndex = 61};
+    NJS_TEXNAME land = {"land", 0, (Uint32)(uintptr_t)&memory};
+    NJS_TEXNAME names[3] = {land, land, land};
+    NJS_TEXLIST list = {names, 3};
+    int before = 0, freed;
+
+    __wrap_frame_wait();
+    read_file();
+    while (record(SA_CAP_TEXTURE, before)) {
+        before++;
+    }
+    /* the load lets go of the textures released before it */
+    sa1_textures_loaded(&list, 1, NULL);
+    __wrap_frame_wait();
+    read_file();
+    freed = textures_freed();
+    for (int late = 0; late < 2; late++) {
+        if (late == 0) {
+            sa1_textures_released(&list);
+            memory.globalIndex = 0;
+            filed_held = 0;
+        }
+        reset();
+        _nj_current_texlist = &list;
+        materials[0].attr_texId = 0;
+        draw_model(&model);
+        _nj_current_texlist = &texlist;
+        __wrap_frame_wait();
+        read_file();
+        /* the late draw's texture is a second one */
+        CHECK(record(SA_CAP_TEXTURE, before + late) &&
+              !record(SA_CAP_TEXTURE, before + late + 1));
+        CHECK(textures_freed() == freed + late);
+        reset();
+        draw_model(&model);
+        __wrap_frame_wait();
+        read_file();
+        CHECK(textures_freed() == freed + late + 1);
+    }
+    filed_held = 1;
 }
 
 /* a texture the game made in memory comes with its PVRT chunk in parts, and
@@ -2813,6 +2889,7 @@ int main(int argc, char **argv)
     borrowed_data();
     names_forgotten();
     textures_of_files();
+    textures_after_release();
     texels_in_fours();
     screen_polygons();
     lines();

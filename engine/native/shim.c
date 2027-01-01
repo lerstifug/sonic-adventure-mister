@@ -594,6 +594,11 @@ uint32_t native_texture_slot(uint32_t texaddr)
     return texture_slot(texaddr);
 }
 
+uint32_t native_texture_users(uint32_t texaddr)
+{
+    return texmem_owners[texture_slot(texaddr)].users;
+}
+
 uint32_t native_texture_held(uint32_t index)
 {
     uint32_t slot = texture_find(index);

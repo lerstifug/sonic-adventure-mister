@@ -327,6 +327,25 @@ static uint32_t table_find(const struct table *table, uint64_t key)
     return slot;
 }
 
+/* give key, which the table doesn't hold, the name id. it returns the slot */
+static uint32_t table_put(struct table *table, uint64_t key, uint32_t id)
+{
+    uint32_t slot;
+
+    if (table->taken + 1 >= TABLE_SLOTS / 2) {
+        table_tidy(table);
+    }
+    slot = table_find(table, key);
+    table->keys[slot] = key;
+    table->ids[slot] = id;
+    table->used[slot] = picture_number;
+    table->taken++;
+    if (++table->live > table->most) {
+        table->most = table->live;
+    }
+    return slot;
+}
+
 /* put key's id in *id: a new one where the table lacks key. it returns 1 for a
  * new id, and 0 otherwise. ids go on rising, so a reader never meets an id
  * twice with two meanings */
@@ -344,17 +363,8 @@ static int table_name(struct table *table, uint64_t key, uint32_t *id)
         table->used[slot] = picture_number;
         return 0;
     }
-    if (table->taken + 1 >= TABLE_SLOTS / 2) {
-        table_tidy(table);
-        slot = table_find(table, key);
-    }
-    table->keys[slot] = key;
-    table->ids[slot] = *id = table->next++;
-    table->used[slot] = picture_number;
-    table->taken++;
-    if (++table->live > table->most) {
-        table->most = table->live;
-    }
+    *id = table->next++;
+    table_put(table, key, *id);
     return 1;
 }
 
@@ -585,6 +595,45 @@ static uint64_t texture_key(const NJS_TEXLIST *list, uint32_t index)
     return (uint64_t)(uintptr_t)memory << 32 | memory->globalIndex;
 }
 
+/* the game draws an act's land once more after it releases its textures, as it
+ * moves to another act. a released record reads zeros, so its texture keeps its
+ * name under the record alone, and the draw finds it there. a draw that finds
+ * none names the texture anew the same way. no release follows, so each such
+ * key waits here. its name goes once a picture ends that didn't draw it, or as
+ * the game loads textures, which need the room and may take the record */
+#define ENDED_MOST 4096
+static uint64_t ended[ENDED_MOST];
+static uint32_t ended_count;
+
+static void textures_settle(int all)
+{
+    uint32_t kept = 0;
+
+    for (uint32_t i = 0; i < ended_count; i++) {
+        uint32_t slot = table_find(&textures, ended[i]);
+
+        if (textures.keys[slot] != ended[i]) {
+            continue;
+        }
+        if (!all && textures.used[slot] + 1 == picture_number) {
+            ended[kept++] = ended[i];
+        } else {
+            table_forget(&textures, slot);
+        }
+    }
+    ended_count = kept;
+}
+
+/* the name at slot is of a texture whose record ended */
+static void texture_ended(uint32_t slot)
+{
+    if (ended_count < ENDED_MOST) {
+        ended[ended_count++] = textures.keys[slot];
+    } else {
+        table_forget(&textures, slot);
+    }
+}
+
 /* the bytes of a PVR texture's data as a PVRT chunk holds them. the levels run
  * from the smallest up, after a VQ texture's codebook. the levels of a
  * twiddled texture with mipmaps follow a texel's 2 bytes of padding. a small
@@ -747,6 +796,9 @@ static uint32_t texture_named(const NJS_TEXLIST *list, uint32_t index,
         if (attr & NJD_TEXATTR_TYPE_MEMORY) {
             texture_texels(id, list->textures[index].filename);
         }
+        if (!native_texture_users(list->textures[index].texaddr)) {
+            texture_ended(table_find(&textures, key));
+        }
     }
     return id;
 }
@@ -766,6 +818,7 @@ void sa1_textures_loaded(const void *texlist, uint32_t count,
     if (!recording) {
         return;
     }
+    textures_settle(1);
 #ifdef _EE
     /* the PS2 makes each texture now, at the game's own load, so no draw
      * reads the disc: from the TIM2 of the load's file, read once for the
@@ -805,9 +858,8 @@ void sa1_textures_loaded(const void *texlist, uint32_t count,
     }
 }
 
-/* the game released texlist. a later draw of the same record names it
- * again */
-
+/* the game released texlist. each name moves to its record alone, as ended's
+ * comment says */
 void sa1_textures_released(const void *texlist)
 {
     const NJS_TEXLIST *list = texlist;
@@ -818,10 +870,26 @@ void sa1_textures_released(const void *texlist)
     for (uint32_t i = 0; i < list->nbTexture; i++) {
         uint64_t key = texture_key(list, i);
         uint32_t slot = table_find(&textures, key);
+        uint64_t alone = key >> 32 << 32;
+        uint32_t id, used;
 
-        if (key != 0 && textures.keys[slot] == key) {
-            table_forget(&textures, slot);
+        if (key == 0 || textures.keys[slot] != key) {
+            continue;
         }
+        if (alone != key) {
+            uint32_t other = table_find(&textures, alone);
+
+            if (textures.keys[other] == alone) {
+                table_forget(&textures, other);
+            }
+            id = textures.ids[slot];
+            used = textures.used[slot];
+            textures.keys[slot] = TABLE_GONE;
+            textures.live--;
+            slot = table_put(&textures, alone, id);
+            textures.used[slot] = used;
+        }
+        texture_ended(slot);
     }
 }
 
@@ -3123,6 +3191,7 @@ void sa1_picture_end(void)
         picture_number++;
         picture_open = 0;
         parts_settle(1);
+        textures_settle(0);
         if (picture_number % AGE_EVERY == 0) {
             table_age(&meshes, MESH_KEEP);
             table_age(&lists, MESH_KEEP);

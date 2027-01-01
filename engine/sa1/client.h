@@ -137,6 +137,8 @@ public:
     /* each resource's bytes, lent until its SA_EVENT_RETIRED */
     std::map<sa_handle, std::vector<uint8_t>> lent;
     std::vector<sa_handle> stale; /* released, not yet tried by a draw */
+    std::vector<uint32_t> unmade; /* textures the engine had no room for */
+    bool room = false; /* a texture went since they were last tried */
     std::set<uint32_t> shades_given; /* in the open picture */
     std::set<uint32_t> scene_shades; /* given to the open scene */
     bool in_scene = false; /* between SA_CAP_SCENE and SA_CAP_SCENE_END */
@@ -162,6 +164,7 @@ public:
                    std::vector<uint8_t> &&bytes);
     void release(sa_handle &handle);
     void release_lists_of(uint32_t texture);
+    void remake();
     void evict();
     void age_meshes();
     void events();

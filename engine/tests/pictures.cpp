@@ -37,6 +37,7 @@ struct Fake {
     bool busy[9] = {};
     uint32_t waits = 0;
     uint32_t next_texture = 1;
+    bool full = false; /* the device has no room for a texture */
     std::vector<uint32_t> freed;
     uint32_t vertices = 0;
     uint32_t screen_batches = 0;
@@ -85,8 +86,12 @@ std::string Raster::device_name() const
     return "none";
 }
 
-uint32_t Raster::add_texture(const Image &, std::string &)
+uint32_t Raster::add_texture(const Image &, std::string &why)
 {
+    if (fake.full) {
+        why = "the test's device is full";
+        return 0;
+    }
     return fake.next_texture++;
 }
 
@@ -798,7 +803,9 @@ bool write_pvm(const std::string &path, const char *name, uint32_t index,
  * global index and name. A's texels are white and B's clear. a record's
  * texture comes from the file it names by sa_name_id of the upper case path.
  * a record that names no file takes A's, the first by name. a record whose
- * file lacks the texture makes none, and the client counts it */
+ * file lacks the texture makes none, and the client counts it. one the
+ * device has no room for is made as the picture that let another go ends, and
+ * is tried no more until another goes */
 int textures_of(const std::string &root)
 {
     const char *const roots[] = {root.c_str(), nullptr};
@@ -853,6 +860,50 @@ int textures_of(const std::string &root)
         CHECK(lent.size() == sizeof(sa_pixels) + 64);
         CHECK(std::count(lent.begin() + sizeof(sa_pixels), lent.end(),
                          each[i].texel) == 64);
+    }
+    static sa_cap_palettes palettes;
+    sa_cap_picture picture{};
+    sa_cap_end end{};
+    auto give = [&](const std::vector<uint8_t> &r, sa_result result) {
+        return sa_pc_client_record(client, r.data()) == result;
+    };
+    /* a picture that frees the texture gone, where one is given, loads late,
+     * and finds room or none as it ends */
+    auto turn = [&](uint32_t gone, uint32_t late, bool full) {
+        picture.picture++;
+        picture.tick += 2;
+        end.picture = picture.picture;
+        for (bool &b : fake.busy) {
+            b = false;
+        }
+        fake.full = true;
+        bool took = give(record(SA_CAP_PICTURE, picture), SA_OK);
+
+        if (gone != SA_CAP_NONE) {
+            life.id = gone;
+            took = took && give(record(SA_CAP_FREE, life), SA_OK);
+        }
+        texture.texture = life.id = late;
+        texture.file = each[0].file;
+        took = took && give(record(SA_CAP_TEXTURE, texture), SA_OK) &&
+               give(record(SA_CAP_LOAD, life), SA_OK) &&
+               held->names.textures[late].handle == SA_NULL;
+        fake.full = full;
+        return took && give(record(SA_CAP_END, end), SA_PC_ENDED);
+    };
+
+    CHECK(give(record(SA_CAP_PALETTES, palettes), SA_OK));
+    CHECK(turn(0, 10, false));
+    CHECK(held->names.textures[10].handle != SA_NULL && held->unmade.empty());
+    CHECK(turn(1, 11, true));
+    CHECK(held->names.textures[11].handle == SA_NULL);
+    /* none goes here, so neither is made, though there is room */
+    CHECK(turn(SA_CAP_NONE, 12, false));
+    CHECK(held->names.textures[11].handle == SA_NULL &&
+          held->names.textures[12].handle == SA_NULL);
+    CHECK(turn(2, 13, false));
+    for (uint32_t late : {11U, 12U, 13U}) {
+        CHECK(held->names.textures[late].handle != SA_NULL);
     }
     CHECK(sa_pc_client_destroy(client) == SA_OK);
     sa_engine_destroy(engine);

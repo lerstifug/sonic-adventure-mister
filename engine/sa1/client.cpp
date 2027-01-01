@@ -75,6 +75,7 @@ void Client::release(sa_handle &handle)
         failures["sa_resource_release gave " + std::to_string(result)]++;
     }
     totals.released++;
+    room = room || SA_HANDLE_KIND(handle) == SA_KIND_TEXTURE;
     stale.push_back(handle);
     handle = SA_NULL;
 }
@@ -96,6 +97,36 @@ void Client::release_lists_of(uint32_t texture)
             }
         }
     }
+}
+
+/* an act's textures come in the picture that lets the last act's go. that
+ * picture may read those, so they hold their room until it ends, and the new
+ * ones may find none. so once it ends, the client waits for the room and makes
+ * them. a list made without one goes, and its next draw makes it whole. what
+ * finds no room even then waits until another texture goes */
+void Client::remake()
+{
+#ifndef SA_SMALL
+    if (unmade.empty() || !room || sa_pc_retire(engine) != SA_OK) {
+        return;
+    }
+    std::vector<uint32_t> again;
+
+    events();
+    room = false;
+    again.swap(unmade);
+    for (uint32_t id : again) {
+        auto found = names.textures.find(id);
+
+        if (found != names.textures.end() &&
+            found->second.handle == SA_NULL) {
+            found->second.tried = false;
+            if (texture(id) != SA_NULL) {
+                release_lists_of(id);
+            }
+        }
+    }
+#endif
 }
 
 void Client::evict()
@@ -232,6 +263,9 @@ sa_handle Client::texture(uint32_t id)
                    image.rgba.size());
             t.handle =
                 make(SA_KIND_TEXTURE, SA_FORMAT_PIXELS, std::move(bytes));
+            if (t.handle == SA_NULL) {
+                unmade.push_back(id);
+            }
             if (!textures_out.empty()) {
                 png_write(textures_out + "/" + t.name + ".png", image.width,
                           image.height, image.rgba);
@@ -536,6 +570,7 @@ sa_result Client::end()
         age_meshes();
     }
     events();
+    remake();
     return SA_OK;
 }
 

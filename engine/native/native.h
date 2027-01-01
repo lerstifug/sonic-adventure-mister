@@ -270,6 +270,8 @@ void native_work_taken(const void *at);
 /* the number of the texture record at texaddr, from 1, or 0 where texaddr
  * addresses no record */
 uint32_t native_texture_slot(uint32_t texaddr);
+/* the users of the record at texaddr, or 0 for a released one or for none */
+uint32_t native_texture_users(uint32_t texaddr);
 /* the texaddr of the held record of this global index, or 0 where texture
  * memory holds none */
 uint32_t native_texture_held(uint32_t index);
