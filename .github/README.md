@@ -31,20 +31,18 @@ It's a separate project from [reshaped/sonic-adventure](https://github.com/resha
 | Saves | A memory card file on the SD card |
 | Core clock | 100 MHz, with no overclock |
 
-It mostly holds 30 fps. The later stages on the Egg Carrier push the limits. An earlier build ran 51 acts, bosses, towns and minigames for about 20 seconds each without a crash. The longest session so far, with the US disc, was around half of Sonic's story. Nobody has played it from start to finish yet.
+It mostly holds 30 fps. The later stages on the Egg Carrier push the limits. An earlier build ran 51 acts, bosses, towns and minigames for about 20 seconds each without a crash. The longest session so far, with the US disc, was around half of Sonic's story. It hasn't been fully played through as of yet.
 
 **Known limits**
 
-- 60 fps is out of reach: in a test of Emerald Coast, one frame in ten managed it.
-- Now and then a frame stays up a little too long and the next one is short, because the game's clock isn't tied to the screen's.
+- 60 fps is out of reach: in a test of Emerald Coast, it averaged in the 40s-50s.
 - Sound effects aren't quite finished: now and then a wrong one plays, or one doesn't play at all.
-- A pad's stick does nothing until you press one of its buttons.
 - The Japanese version has had less testing on the MiSTer than the US one, and hasn't been run there since the latest changes.
 - The European disc doesn't work here yet.
 
 ### Your disc
 
-These are the two discs that work, by their Redump names. No other release does, including the US 1.004, *Sonic Adventure International* and the European disc.
+These are the two discs that work, by their Redump names. No other release does, including the US 1.004, *Sonic Adventure International* and the European disc. These will be tested later, but as of now this is a test release.
 
 **Japan 1.007**, HDR-0001: [Sonic Adventure (Japan)](http://redump.org/disc/5853/)
 
@@ -69,7 +67,7 @@ The hashes are of the `.bin` tracks as Redump lists them, before any conversion 
 **You need first:**
 
 - **[Pinedra Collection](https://github.com/pinedra-collection/collection), installed on your MiSTer.** The game uses its SDL2 library for the picture, sound and pads, and doesn't bring one.
-- **One game in Pinedra Collection that uses the SPEC VR2 core**, such as Crazy Taxi. That puts the core on your MiSTer. Version 0.3.0 or later adds the game's settings to MiSTer's menu.
+- **One game in Pinedra Collection that uses the SPEC VR2 core**, such as Crazy Taxi. That puts the core on your MiSTer. Version 0.3.0 or later adds the game's settings to MiSTer's menu and fixes a freezing bug, so that version is recommended as the minimum.
 - **Your own disc**, [Japan 1.007 or US 1.005](#your-disc), as a `.gdi` or `.cue` with its `.bin` tracks.
 - **2.6 GB free** on the SD card. You can get nearly half of it back after the first start.
 
@@ -78,7 +76,7 @@ Then, with a [release](https://github.com/lerstifug/sonic-adventure-mister/relea
 1. Unzip it, and copy `Scripts` and `games` to the SD card's root.
 2. Copy your disc's tracks and its `.gdi` or `.cue` to `games/sonicadventure/disc/`.
 3. Pick **Sonic_Adventure_VR2** in MiSTer's Scripts menu. The first time, it unpacks your disc and makes the game from it, which takes about 10 minutes. If a file is missing or the disc is another release, it says so and stops.
-4. Once the game has started, you can delete the disc's tracks from `disc/`. Keep everything else there.
+4. Once the game has started, you can delete the disc's tracks from `disc/`. Keep everything else there. An improved script will come later.
 
 To update, copy the new release over the old one, but leave out `settings.txt` to keep yours. The game is made again at the next start, and your saves stay. Nothing is added to MiSTer's startup.
 
@@ -93,12 +91,11 @@ You can also [build it yourself](../engine/mister/BUILDING.md) on Linux or WSL2.
 | Control | Does |
 |---|---|
 | Left stick or D-pad | Moves the player and the menus |
-| Right stick | Looks around in first person while you stand still |
+| Right stick | Looks around in first person while you stand still, rebound *in code* from the d-pad, to allow for non-analog controllers. |
 | Face buttons | A, B, X and Y, as on the Dreamcast |
 | L and R | Turn the camera |
 | Start | Pauses |
 | Select + Start, held | Quits to MiSTer's menu |
-| Menu button (home) | Opens MiSTer's menu, with the game's settings |
 
 ### Settings
 
@@ -109,11 +106,11 @@ With core 0.3.0 or later, MiSTer's own menu has these lines while the game runs:
 | Aspect | 4:3, or 16:9, which shows a third more of the world to the sides |
 | Resolution | 480 lines, or 540, which double exactly to 1080p and look sharper on HDMI. 480 fits a CRT best |
 | Frame rate | 30 fps, or 60, which most places are too heavy for |
-| Quit game | Ends the game and goes back to MiSTer's menu. Save in the game first |
+| Quit game | Ends the game and goes back to MiSTer's menu. Does not save on exit, so ensure you have saved before quitting. |
 
 A change shows at once. Pick **Save settings** in the same menu to keep it for the next start.
 
-The Dreamcast looked around by the D-pad. Here the right stick does everything the D-pad did besides menus: it also switches the camera in Twinkle Circuit and zooms in the Chao gardens. It never moves the player or a menu.
+The Dreamcast looked around by the D-pad. Here the right stick does everything the D-pad did besides menus: it also switches the camera in Twinkle Circuit and zooms in the Chao gardens. It never moves the player or a menu, as it was rebound to look for the right stick rather than d-pad, to allow for digital control while retaining functionality.
 
 The title, menus and movies stay 4:3, with black bars. The shortcuts that other builds have for these, **L + R** with the D-pad, do nothing here.
 
