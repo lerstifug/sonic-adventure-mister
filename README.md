@@ -4,7 +4,7 @@
   <p align="center">
     <em>Sonic Adventure</em> running natively on the MiSTer FPGA, drawn by a PowerVR2 core
     <br />
-    <a href="#on-the-mister">On the MiSTer</a> · <a href="#install">Install</a> · <a href="engine/mister/BUILDING.md">Build guide</a> · <a href="#credits">Credits</a>
+    <a href="#on-the-mister">On the MiSTer</a> · <a href="#your-disc">Your disc</a> · <a href="#install">Install</a> · <a href="engine/mister/BUILDING.md">Build guide</a> · <a href="#credits">Credits</a>
   </p>
   <p align="center">
     <img src="https://img.shields.io/badge/platform-MiSTer%20FPGA-orange" alt="Platform: MiSTer FPGA">
@@ -16,7 +16,7 @@
 
 This is a port of [reshaped/sonic-adventure](https://github.com/reshaped/sonic-adventure), the complete matching decompilation of the Dreamcast game, to the [MiSTer](https://github.com/MiSTer-devel). It isn't a Dreamcast core and emulates no SH-4: the game's own C code is compiled for the MiSTer's ARM processor, and the FPGA draws the picture through [Pinedra SPEC VR2](https://github.com/pinedra-collection/pinedra-gpu-spec-vr2), a core that takes the Dreamcast graphics chip's commands.
 
-**No game files are included.** You need your own disc, and the game is made from it on your MiSTer.
+**You need your own disc and an installed [Pinedra Collection](https://github.com/pinedra-collection/collection).** No game files and nothing of Pinedra's are included: your MiSTer makes the game from your disc the first time you start it.
 
 ## On the MiSTer
 
@@ -29,18 +29,19 @@ This is a port of [reshaped/sonic-adventure](https://github.com/reshaped/sonic-a
 | Saves | A memory card file on the SD card |
 | Core clock | 100 MHz, with no overclock |
 
-Emerald Coast and Sky Deck, one of the heaviest stages, hold 30 fps. An earlier build ran 51 acts, bosses, towns and minigames for about 20 seconds each without a crash. Nobody has played it from start to finish yet.
+Emerald Coast and Sky Deck, one of the heaviest stages, hold 30 fps. An earlier build ran 51 acts, bosses, towns and minigames for about 20 seconds each without a crash. The longest session with the US disc so far was 35 minutes of Sonic's story, from Chaos 0 to Chaos 4. Nobody has played it from start to finish yet.
 
 **Known limits**
 
 - 60 fps is out of reach: in a test of Emerald Coast, one frame in ten managed it.
 - Now and then a frame stays up a little too long and the next one is short, because the game's clock isn't tied to the screen's.
 - A pad's stick does nothing until you press one of its buttons.
-- The European disc hasn't been tried.
+- The Japanese version has had less testing on the MiSTer than the US one, and hasn't been run there since the latest changes.
+- The European disc doesn't work here yet.
 
 ### Your disc
 
-These are the two discs that work, by their Redump names. Any other release, or the US 1.004, doesn't match.
+These are the two discs that work, by their Redump names. No other release does, including the US 1.004, *Sonic Adventure International* and the European disc.
 
 **Japan 1.007**, HDR-0001: [Sonic Adventure (Japan)](http://redump.org/disc/5853/)
 
@@ -58,7 +59,7 @@ These are the two discs that work, by their Redump names. Any other release, or 
 | 2 | 2,500,176 | `acfb1b45` | `0fbfde20b242982862a011ba8ed8031e2c6f24a4` |
 | 3 | 1,185,760,800 | `00c55860` | `965dc5def50f6b8c6e9776c292c1a13a0947c403` |
 
-The hashes are of the `.bin` tracks as Redump lists them, before any conversion to GDI. The game is on track 3. Track 2 is audio, and a GDI tool may trim 352,800 bytes from its start, so its hash can differ on a good copy.
+The hashes are of the `.bin` tracks as Redump lists them, before any conversion to GDI. The game is on track 3. Track 2 is audio, and a GDI tool may trim 352,800 bytes from its start, so its hash can differ on a good copy. You don't have to check any of this yourself: the first start looks at the files it needs, and says if they're from another disc or damaged.
 
 ### Install
 
@@ -67,18 +68,20 @@ The hashes are of the `.bin` tracks as Redump lists them, before any conversion 
 - **[Pinedra Collection](https://github.com/pinedra-collection/collection), installed on your MiSTer.** The game uses its SDL2 library for the picture, sound and pads, and doesn't bring one.
 - **One game in Pinedra Collection that uses the SPEC VR2 core**, such as Crazy Taxi. That puts the core on your MiSTer. Version 0.3.0 or later adds the game's settings to MiSTer's menu.
 - **Your own disc**, [Japan 1.007 or US 1.005](#your-disc), as a `.gdi` or `.cue` with its `.bin` tracks.
-- 2.6 GB free on the SD card. You get half of it back after the first start.
+- **2.6 GB free** on the SD card. You can get nearly half of it back after the first start.
 
 Then, with a [release](https://github.com/lerstifug/sonic-adventure-mister/releases):
 
 1. Unzip it, and copy `Scripts` and `games` to the SD card's root.
 2. Copy your disc's tracks and its `.gdi` or `.cue` to `games/sonicadventure/disc/`.
 3. Pick **Sonic_Adventure_VR2** in MiSTer's Scripts menu. The first time, it unpacks your disc and makes the game from it, which takes about 10 minutes. If a file is missing or the disc is another release, it says so and stops.
-4. Once the game has started, you can delete the `.bin` tracks from `disc/`. Keep everything else there.
+4. Once the game has started, you can delete the disc's tracks from `disc/`. Keep everything else there.
 
 To update, copy the new release over the old one, but leave out `settings.txt` to keep yours. The game is made again at the next start, and your saves stay. Nothing is added to MiSTer's startup.
 
 **Why it's made on your MiSTer:** the finished game holds models, animations and stages from the disc, so it can't be handed out. A release has only a patch, with this port's compiled code and the places in your disc's files to take the rest from.
+
+**Something wrong?** Open an issue with the stage, your disc's version and `games/sonicadventure/log-vr2.txt` from the SD card.
 
 You can also [build it yourself](engine/mister/BUILDING.md) on Linux or WSL2. Copy what is in `build/mister-card/jp/`, or `us/`, to the SD card's root. It needs Pinedra Collection too.
 
@@ -113,7 +116,7 @@ The title, menus and movies stay 4:3, with black bars. The shortcuts that other 
 
 An older core shows none of these lines. There, set `aspect 16:9`, `resolution 2` or `fps 60` in `games/sonicadventure/settings.txt` on the SD card. The menu takes its first choices from that file too, and after that the menu's own count.
 
-A build accepts only its own region's disc. The Japanese and US games keep separate progress, even on the same memory card file.
+The Japanese and US games keep separate progress, even on the same memory card file. To change discs, empty `disc/`, delete `save/textures.txt`, and put the other disc's tracks there. The next start makes that game.
 
 ---
 
@@ -287,7 +290,7 @@ Most of the remaining assembly is handwritten, not compiled from C. Compiler ana
 | [Matching toolchain](TOOLCHAIN.md) | How to reproduce every byte, down to the padding |
 | [GCC build](GCC.md) | [Gameplay fixes](GCC.md#gameplay-fixes), regional differences and how the disc comes together |
 | [Engine](ENGINE.md) | Follow a frame from controller to screen |
-| [MiSTer port](engine/mister/BUILDING.md) | Its toolchain, the SD card, how it draws on Pinedra SPEC VR2, and measured speeds |
+| [MiSTer port](engine/mister/BUILDING.md) | Its toolchain, the SD card, making a release, how it draws on Pinedra SPEC VR2, and measured speeds |
 | [PS2 port](engine/ps2/BUILDING.md) | Its toolchain, `make ps2`, and running it in PCSX2 or on a console |
 | [Source tags](TAGS.md) | Assembly, compiler workarounds and bugs in the original game |
 
@@ -316,7 +319,8 @@ The build uses [gdi](https://github.com/reshaped/gdi) for disc extraction, [prsk
 The MiSTer port stands on these projects:
 
 - [reshaped/sonic-adventure](https://github.com/reshaped/sonic-adventure), the decompilation, its engine and its PC port. Everything here builds on it.
-- [Pinedra SPEC VR2](https://github.com/pinedra-collection/pinedra-gpu-spec-vr2), the PowerVR2 core, and Pinedra's SDK. Neither is included here.
+- [Pinedra SPEC VR2](https://github.com/pinedra-collection/pinedra-gpu-spec-vr2), the PowerVR2 core, and [Pinedra Collection](https://github.com/pinedra-collection/collection), which brings it and SDL2 to the MiSTer. Neither is included here.
+- [gdi](https://github.com/reshaped/gdi) and [prskit](https://github.com/reshaped/prskit), which read your disc on the MiSTer.
 - [SaNch0sE/sonic-adventure](https://github.com/SaNch0sE/sonic-adventure), where the native build's support for later regions comes from.
 - [MiSTer FPGA](https://github.com/MiSTer-devel).
 
